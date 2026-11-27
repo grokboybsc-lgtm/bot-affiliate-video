@@ -1,0 +1,10 @@
+{
+  "slug": "gia_dung",
+  "enabled": true,
+  "name": "Em Mai",
+  "role": "Smart Homemaker",
+  "desc": "Ấm áp, đảm đang, chu đáo, đáng tin cậy trong các mẹo và đồ gia dụng thông minh",
+  "channel_label": "🏠 Đồ Gia Dụng",
+  "has_image": true,
+  "image_path": "D:\\Projects\\bot aff\\assets\\characters\\gia_dung.png"
+}

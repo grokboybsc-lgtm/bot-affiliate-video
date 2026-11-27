@@ -1,0 +1,25 @@
+# Môi trường và API Key
+.env
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Dữ liệu tạm và video xuất
+temp/
+output/*.mp4
+output/*.png
+output/*.jpg
+
+# Trình duyệt và hồ sơ đăng nhập cục bộ
+social_profiles/
+muse_profile/
+hedra_profile/
+muse_runtime_test/
+.playwright/
+assets/social_accounts.json
+
+# File hệ thống và IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

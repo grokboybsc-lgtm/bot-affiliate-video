@@ -1,0 +1,344 @@
+import os
+import sys
+import time
+import base64
+import subprocess
+from datetime import datetime
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import DIRS
+
+def is_muse_logged_in() -> bool:
+    """Kiểm tra xem thư mục profile của Muse đã tồn tại hay chưa"""
+    profile_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "muse_profile"))
+    if os.path.exists(profile_dir) and len(os.listdir(profile_dir)) > 3:
+        return True
+    return False
+
+def _clean_zombie_chrome(profile_dir: str):
+    """Dọn dẹp các tiến trình Chrome chạy ngầm bị treo để tránh lỗi ProcessSingleton"""
+    lock_files = ["lockfile", "SingletonLock", "SingletonCookie", "SingletonSocket"]
+    for lf in lock_files:
+        fpath = os.path.join(profile_dir, lf)
+        if os.path.exists(fpath):
+            try:
+                os.remove(fpath)
+            except Exception:
+                pass
+
+def generate_video_from_muse(prompt: str, image_path: str = None, output_path: str = None, timeout_seconds: int = 180) -> str:
+    """
+    Tự động hóa hoàn toàn 100% việc tạo video từ Muse.ai:
+    1. Mở Muse.ai tự động với phiên đăng nhập của người dùng.
+    2. Đính kèm ảnh sản phẩm thực tế vào chat Muse.ai.
+    3. Gửi prompt chuẩn chuyên biệt để Muse.ai bám sát ảnh gốc (không đổi sang đồ khác).
+    4. Chờ Muse.ai khởi tạo và render xong video MỚI NHẤT (chống tải nhầm video cũ).
+    5. Mở video vừa tạo trong thư viện và trích xuất file MP4 gốc chất lượng cao về máy.
+    """
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    profile_dir = os.path.join(base_dir, "muse_profile")
+    chrome_exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    
+    if not output_path:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = os.path.join(DIRS["temp"], f"muse_gen_{timestamp}.mp4")
+
+    print(f"\n[Muse Bot] Bắt đầu tự động tạo video với prompt: '{prompt[:100]}...'")
+    
+    # Chuẩn hóa danh sách đường dẫn ảnh hợp lệ (hỗ trợ cả 1 ảnh hoặc nhiều ảnh)
+    valid_images = []
+    if isinstance(image_path, (list, tuple)):
+        for p in image_path:
+            if p and os.path.exists(p):
+                valid_images.append(os.path.abspath(p))
+    elif isinstance(image_path, str) and os.path.exists(image_path):
+        valid_images.append(os.path.abspath(image_path))
+
+    if valid_images:
+        print(f"[Muse Bot] Đính kèm {len(valid_images)} ảnh sản phẩm vào Muse.ai:")
+        for idx, img in enumerate(valid_images):
+            print(f"  + Ảnh {idx+1}: {img}")
+
+    downloaded_video_path = None
+
+    with sync_playwright() as p:
+        browser = None
+        context = None
+        is_cdp = False
+
+        # 1. Kết nối qua cổng CDP 9222 nếu Chrome đang mở sẵn
+        try:
+            browser = p.chromium.connect_over_cdp("http://localhost:9222")
+            context = browser.contexts[0] if browser.contexts else browser.new_context()
+            is_cdp = True
+            print("[Muse Bot] Đã kết nối tự động vào Chrome đang mở qua cổng 9222.")
+        except Exception:
+            pass
+
+        # 2. Nếu chưa có kết nối, tự động dọn dẹp và khởi động trình duyệt
+        if not context:
+            _clean_zombie_chrome(profile_dir)
+            launch_args = {
+                "user_data_dir": profile_dir,
+                "headless": True, # Chạy ngầm mượt mà
+                "args": [
+                    "--no-sandbox",
+                    "--disable-gpu",
+                    "--disable-blink-features=AutomationControlled",
+                    "--remote-debugging-port=9222"
+                ]
+            }
+            if os.path.exists(chrome_exe):
+                launch_args["executable_path"] = chrome_exe
+
+            try:
+                context = p.chromium.launch_persistent_context(**launch_args)
+                print("[Muse Bot] Đã khởi động Chrome ngầm với profile người dùng.")
+            except Exception as launch_err:
+                print(f"[Muse Bot] Thử giải phóng tiến trình cũ: {launch_err}")
+                try:
+                    subprocess.run(["taskkill", "/F", "/IM", "chrome.exe", "/T"], capture_output=True, timeout=3)
+                    time.sleep(1.5)
+                except Exception:
+                    pass
+                _clean_zombie_chrome(profile_dir)
+                context = p.chromium.launch_persistent_context(**launch_args)
+
+        # 3. Mở trang quản lý media của Muse.ai
+        page = None
+        for p_tab in context.pages:
+            if "muse.ai" in p_tab.url:
+                page = p_tab
+                break
+
+        if not page:
+            page = context.pages[0] if context.pages else context.new_page()
+            try:
+                page.goto("https://muse.ai/library/media?view=video", wait_until="domcontentloaded", timeout=30000)
+            except Exception as nav_e:
+                print(f"[Muse Bot] Tải trang Muse: {nav_e}")
+            time.sleep(4)
+        else:
+            try:
+                page.goto("https://muse.ai/library/media?view=video", wait_until="domcontentloaded", timeout=30000)
+                time.sleep(3)
+            except Exception:
+                pass
+
+        try:
+            # Chờ danh sách video hiện tại tải xong
+            try:
+                page.wait_for_selector("button.group.squircle-16 img", timeout=12000)
+            except Exception:
+                pass
+
+            # 4. MỞ HỘP THOẠI CHAT TRƯỚC TIÊN (để nạp đầy đủ video cũ vào DOM)
+            ta = page.locator('textarea[placeholder*="Message" i], textarea').first
+            if not ta.is_visible(timeout=3000):
+                create_btn = page.locator('button:has-text("Create a video"), button:has-text("Create")').first
+                if create_btn.is_visible(timeout=3000):
+                    print("[Muse Bot] Bấm nút '+ Create a video' để mở hộp chat...")
+                    create_btn.click()
+                    time.sleep(3)
+                ta = page.locator('textarea[placeholder*="Message" i], textarea').first
+
+            time.sleep(2) # Chờ hộp chat và lịch sử tin nhắn render hoàn tất
+
+            # 5. GHI NHẬN DANH SÁCH VIDEO CŨ KHI HỘP CHAT ĐÃ MỞ
+            # (Đảm bảo video N-1 của phiên trước đã nằm trong initial_srcs, không bao giờ bị nhận nhầm là video mới!)
+            initial_srcs = page.evaluate("""() => {
+                return Array.from(document.querySelectorAll('video'))
+                    .filter(v => v.getAttribute('data-hatch-media-owner') !== 'avatar-layer')
+                    .map(v => v.src)
+                    .filter(s => s && s.length > 0);
+            }""")
+            initial_count = page.evaluate("() => document.querySelectorAll('button.group.squircle-16').length")
+            print(f"[Muse Bot] Đã ghi nhận {len(initial_srcs)} video cũ trong chat, {initial_count} video trong thư viện.")
+
+            # 6. Tải TOÀN BỘ ảnh sản phẩm lên khung chat (input[type='file'])
+            if valid_images:
+                file_inputs = page.locator('input[type="file"]')
+                if file_inputs.count() > 0:
+                    target_input = file_inputs.nth(1) if file_inputs.count() > 1 else file_inputs.first
+                    try:
+                        # Bật thuộc tính multiple nếu thẻ input chưa có
+                        target_input.evaluate("el => el.setAttribute('multiple', 'multiple')")
+                    except Exception:
+                        pass
+                    
+                    try:
+                        print(f"[Muse Bot] Đang tải đồng thời {len(valid_images)} ảnh lên Muse.ai...")
+                        target_input.set_input_files(valid_images)
+                        print(f"[Muse Bot] ✅ Đã nạp thành công toàn bộ {len(valid_images)} ảnh vào khung chat!")
+                    except Exception as upload_err:
+                        print(f"[Muse Bot] Tải cả cụm ảnh gặp lỗi ({upload_err}), chuyển sang nạp tuần tự từng ảnh...")
+                        for single_p in valid_images:
+                            try:
+                                target_input.set_input_files(single_p)
+                                time.sleep(1.2)
+                            except Exception as single_err:
+                                print(f"[Muse Bot] Lỗi khi nạp ảnh {single_p}: {single_err}")
+                time.sleep(3)
+
+            # 7. Nhập câu lệnh prompt vào ô chat
+            if ta.is_visible(timeout=3000):
+                print(f"[Muse Bot] Đang điền prompt: '{prompt[:80]}...'")
+                ta.click()
+                ta.fill(prompt)
+                time.sleep(1)
+
+                # 8. Bấm nút gửi (Send)
+                send_btn = page.locator('button[aria-label="Send"], button[type="submit"]').first
+                if send_btn.is_visible(timeout=2000):
+                    print("[Muse Bot] Bấm nút Send...")
+                    send_btn.click()
+                else:
+                    print("[Muse Bot] Nhấn phím Enter để gửi...")
+                    ta.press("Enter")
+
+                print(f"[Muse Bot] Đã gửi lệnh tạo thành công! Bắt đầu chu trình tạo video...")
+                
+                # Chờ tối thiểu 15 giây để Muse.ai tiếp nhận lệnh và bắt đầu chu trình vẽ (bắt buộc)
+                print("[Muse Bot] Đang chờ Muse.ai khởi tạo tiến trình dựng video...")
+                time.sleep(15)
+
+                # 9. Vòng lặp theo dõi video MỚI render hoàn tất
+                # (Chỉ chấp nhận video có src HOÀN TOÀN MỚI, tuyệt đối không lấy video N-1)
+                real_video_ready = False
+                start_wait = time.time()
+                while time.time() - start_wait < timeout_seconds:
+                    time.sleep(4)
+                    elapsed = int(time.time() - start_wait) + 15
+
+                    status = page.evaluate("""(initSrcs) => {
+                        const nonAvatarVids = Array.from(document.querySelectorAll('video')).filter(v => 
+                            v.getAttribute('data-hatch-media-owner') !== 'avatar-layer'
+                        );
+                        // Chỉ lọc các video có src hoàn toàn mới (chưa từng có trong initial_srcs)
+                        const newVids = nonAvatarVids.filter(v => !initSrcs.includes(v.src));
+                        const isChatWorking = document.body.innerText.includes('Muse is working');
+                        const isSpinner = document.querySelector('[data-visualcompletion="loading-state"], [aria-label="Loading"]') !== null;
+                        
+                        // ĐIỀU KIỆN CHÍNH XÁC: Phải có ít nhất 1 video MỚI, kích thước thực tế, và Muse đã xong việc
+                        const ready = newVids.length > 0 && newVids.every(v => v.videoWidth > 0 && v.duration > 0) && !isChatWorking && !isSpinner;
+                        return {
+                            ready: ready,
+                            isChatWorking: isChatWorking,
+                            isSpinner: isSpinner,
+                            newCount: newVids.length,
+                            totalCount: nonAvatarVids.length
+                        };
+                    }""", initial_srcs)
+
+                    if status.get("ready") and elapsed >= 25:
+                        print(f"[Muse Bot] 🎉 Đã phát hiện video MỚI ({status.get('newCount')} video mới) tạo hoàn tất trong chat ({elapsed}s)!")
+                        real_video_ready = True
+                        time.sleep(2)
+                        break
+                    else:
+                        working_desc = "AI đang dựng chuyển động" if status.get("isChatWorking") else "chờ khởi tạo khung hình"
+                        print(f"[Muse Bot] Muse.ai đang render ({elapsed}s)... [{working_desc}] (video mới: {status.get('newCount')})")
+
+                # 10. Trích xuất CHÍNH XÁC file MP4 của video MỚI (chống hoàn toàn việc lấy nhầm video cũ N-1)
+                extract_newest_js = """async (initSrcs) => {
+                    const nonAvatarVids = Array.from(document.querySelectorAll('video')).filter(v => 
+                        v.getAttribute('data-hatch-media-owner') !== 'avatar-layer'
+                    );
+                    // BẮT BUỘC: Chỉ lấy video có src MỚI, tuyệt đối không lấy video cũ trong initSrcs
+                    const newVids = nonAvatarVids.filter(v => !initSrcs.includes(v.src));
+                    if (newVids.length === 0) return null;
+                    
+                    const target = newVids[newVids.length - 1]; // Lấy video ở tin nhắn mới nhất
+                    if (!target || !target.src) return null;
+                    
+                    const resp = await fetch(target.src);
+                    const blob = await resp.blob();
+                    return new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onloadend = () => resolve({
+                            size: blob.size,
+                            src: target.src,
+                            dur: target.duration,
+                            w: target.videoWidth,
+                            h: target.videoHeight,
+                            b64: reader.result.split(',')[1]
+                        });
+                        reader.onerror = reject;
+                        reader.readAsDataURL(blob);
+                    });
+                }"""
+
+                res = page.evaluate(extract_newest_js, initial_srcs)
+                if res and res.get("b64") and len(res["b64"]) > 50000:
+                    raw_bytes = base64.b64decode(res["b64"])
+                    with open(output_path, "wb") as f:
+                        f.write(raw_bytes)
+                    downloaded_video_path = output_path
+                    print(f"[Muse Bot] ✅ Đã trích xuất thành công video MỚI TẠO từ chat: {output_path} ({len(raw_bytes):,} bytes, {res.get('dur')}s)")
+                else:
+                    # Phương án dự phòng 2: Mở thẻ đầu tiên trong Thư viện (Gallery Card 0)
+                    print("[Muse Bot] Thử trích xuất dự phòng từ Thư viện (Gallery)...")
+                    try:
+                        page.keyboard.press("Escape")
+                        time.sleep(2)
+                        
+                        # Kiểm tra xem số lượng thẻ trong thư viện đã tăng lên chưa
+                        current_count = page.evaluate("() => document.querySelectorAll('button.group.squircle-16').length")
+                        if current_count > initial_count:
+                            print(f"[Muse Bot] Thư viện đã có thẻ mới ({current_count} > {initial_count}). Đang mở Card 0...")
+                            first_card_btn = page.locator("button.group.squircle-16").first
+                            first_card_btn.click()
+                            time.sleep(3)
+                            
+                            extract_modal_js = """async () => {
+                                const dialog = document.querySelector('[role="dialog"]');
+                                const v = dialog ? dialog.querySelector('video') : null;
+                                if (!v || !v.src) return null;
+                                const resp = await fetch(v.src);
+                                const blob = await resp.blob();
+                                return new Promise((resolve, reject) => {
+                                    const reader = new FileReader();
+                                    reader.onloadend = () => resolve({
+                                        size: blob.size,
+                                        b64: reader.result.split(',')[1]
+                                    });
+                                    reader.onerror = reject;
+                                    reader.readAsDataURL(blob);
+                                });
+                            }"""
+                            res_modal = page.evaluate(extract_modal_js)
+                            if res_modal and res_modal.get("b64"):
+                                raw_bytes = base64.b64decode(res_modal["b64"])
+                                with open(output_path, "wb") as f:
+                                    f.write(raw_bytes)
+                                downloaded_video_path = output_path
+                                print(f"[Muse Bot] ✅ Đã trích xuất thành công video MỚI từ Gallery modal: {output_path} ({len(raw_bytes):,} bytes)")
+                        else:
+                            print(f"[Muse Bot] ⚠️ Thư viện chưa xuất hiện thẻ mới ({current_count} <= {initial_count}).")
+                    except Exception as fallback_e:
+                        print(f"[Muse Bot] Lỗi trích xuất dự phòng: {fallback_e}")
+
+                if not downloaded_video_path:
+                    debug_screen = os.path.join(DIRS["temp"], "muse_current_page.png")
+                    page.screenshot(path=debug_screen)
+                    print(f"[Muse Bot] ⚠️ Không thể tải video ({timeout_seconds}s). Đã lưu ảnh trạng thái: {debug_screen}")
+
+        except Exception as flow_err:
+            print(f"[Muse Bot] Lỗi trong quá trình tạo video: {flow_err}")
+            debug_screen = os.path.join(DIRS["temp"], "muse_current_page.png")
+            try:
+                page.screenshot(path=debug_screen)
+            except Exception:
+                pass
+        finally:
+            if not is_cdp:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+
+    return downloaded_video_path
+
+if __name__ == "__main__":
+    print(f"Kiểm tra đăng nhập Muse: {is_muse_logged_in()}")

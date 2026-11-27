@@ -1,0 +1,10 @@
+{
+  "slug": "thoi_trang",
+  "enabled": true,
+  "name": "Em Linh Lookbook",
+  "role": "Gen Z Fashionista & Stylist",
+  "desc": "Trẻ trung, hiện đại, nụ cười rạng rỡ, am hiểu phối đồ và thời trang lookbook",
+  "channel_label": "👗 Thời Trang Nữ",
+  "has_image": true,
+  "image_path": "D:\\Projects\\bot aff\\assets\\characters\\thoi_trang.png"
+}

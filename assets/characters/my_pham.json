@@ -1,0 +1,10 @@
+{
+  "slug": "my_pham",
+  "enabled": false,
+  "name": "Vy Beauty Skincare",
+  "role": "Beauty & Skincare Creator",
+  "desc": "Làn da căng bóng mướt mịn chuẩn Hàn, phong thái chuyên gia mỹ phẩm tinh tế",
+  "channel_label": "💄 Mỹ Phẩm",
+  "has_image": false,
+  "image_path": null
+}
