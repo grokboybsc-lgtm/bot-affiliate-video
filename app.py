@@ -46,6 +46,7 @@ from modules.social_manager import (
 )
 from modules.product_crawler import fetch_product_info_from_url
 from modules.image_enhancer import generate_google_flow_prompts, enhance_and_uniquify_image, compose_pro_image_prompt
+from modules.google_flow_automation import is_google_flow_logged_in, generate_image_from_google_flow
 from create_sample_assets import create_product_slide, create_clean_background_slide
 
 # Cấu hình giao diện Streamlit
@@ -560,8 +561,38 @@ with tab_single:
                                 st.code(p_item.get("prompt", ""), language="text")
 
                     with col_p_right:
-                        st.markdown("**2️⃣ Nạp 3 Ảnh Mới Tạo Từ Flow AI Vào Đây:**")
-                        st.caption("*(Ảnh mới sẽ tự động thay thế ảnh Shopee cũ và chuyển thẳng sang Muse.ai để làm video)*")
+                        st.markdown("**2️⃣ Nạp Ảnh Mới Tạo Từ Flow AI Vào Studio:**")
+                        
+                        # TỰ ĐỘNG HÓA 100% GOOGLE FLOW QUA PLAYWRIGHT (GIỐNG MUSE.AI)
+                        gf_logged_in = is_google_flow_logged_in()
+                        if gf_logged_in:
+                            st.success("✅ **Đã kết nối tài khoản Google Flow!**")
+                            if st.button("🤖 AI TỰ ĐỘNG MỞ FLOW TẠO ẢNH (1 Click)", key="btn_run_gf_auto_step2", type="primary", use_container_width=True):
+                                if not st.session_state.get("pasted_images"):
+                                    st.warning("⚠️ Chưa có ảnh Shopee! Hãy lấy ảnh trước nhé.")
+                                else:
+                                    with st.spinner("🤖 Bot đang mở Chrome ngầm, gửi ảnh Shopee và prompt 'Kiểu PRO' vào Google Flow..."):
+                                        temp_ref = os.path.join(DIRS["temp"], "ref_shopee_product.png")
+                                        st.session_state["pasted_images"][0].convert("RGB").save(temp_ref)
+                                        out_gf_file = generate_image_from_google_flow(
+                                            prompt=pro_data["en"],
+                                            image_path=temp_ref
+                                        )
+                                    if out_gf_file and os.path.exists(out_gf_file):
+                                        loaded_gf = Image.open(out_gf_file)
+                                        st.session_state["pasted_images"] = [loaded_gf]
+                                        st.session_state["pasted_hashes"] = {get_image_hash(loaded_gf)}
+                                        st.session_state["is_images_uniquified"] = True
+                                        st.session_state["paste_counter"] = st.session_state.get("paste_counter", 0) + 1
+                                        st.toast("🎉 Đã tự động tạo và nạp ảnh độc quyền từ Google Flow!", icon="🛡️")
+                                        st.rerun()
+                                    else:
+                                        st.error("⚠️ Không thể tự động tạo ảnh từ Google Flow. Bạn hãy mở file 'login_google_flow.bat' để kiểm tra phiên đăng nhập nhé!")
+                        else:
+                            st.info("💡 **Muốn tự động 1 Click?** Mở file `login_google_flow.bat` trên máy tính đăng nhập Google 1 lần, từ lần sau bot sẽ tự làm từ A-Z!")
+                        
+                        st.markdown("<div style='margin-top: 6px;'></div>", unsafe_allow_html=True)
+                        st.caption("*(Hoặc bạn dán / kéo thả ảnh vừa tạo từ web vào đây)*")
 
                         paste_flow_key = f"clipboard_paste_flow_ai_step2_{st.session_state.get('paste_counter', 0)}"
                         paste_flow_btn = paste_image_button(
