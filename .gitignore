@@ -26,3 +26,5 @@ Thumbs.db
 
 # Cloudflare tunnel
 cloudflared.exe
+cloudflared.log
+qr_code_online.png
