@@ -42,6 +42,7 @@ from modules.social_manager import (
     check_facebook_token_permissions,
     get_permanent_page_token
 )
+from modules.product_crawler import fetch_product_info_from_url
 from create_sample_assets import create_product_slide, create_clean_background_slide
 
 # Cấu hình giao diện Streamlit
@@ -407,6 +408,61 @@ with tab_single:
             ph_name = "Ví dụ: Máy Hút Bụi Cầm Tay Không Dây Lực Hút Cực Mạnh..."
             ph_feat = "Ví dụ: Lực hút xoáy 15000Pa, pin dung lượng cao 4000mAh dùng 45 phút, đầu hút đa năng..."
             ph_bene = "Ví dụ: Dọn sạch mọi ngóc ngách ghế sofa, gầm giường, ô tô chỉ trong 5 phút..."
+
+        # 🛒 1-CLICK TỰ ĐỘNG LẤY TÊN VÀ 3 ẢNH TỪ LINK SHOPEE / TIKTOK SHOP
+        with st.container(border=True):
+            st.markdown("### 🛒 Nhập Nhanh Bằng Link Shopee / TikTok Shop")
+            st.caption("Dán link Shopee hoặc TikTok Shop, bot sẽ tự động truy cập lấy Tên & 3 Ảnh đẹp nhất nạp vào studio:")
+            col_link_in, col_link_btn = st.columns([3.2, 1.4])
+            with col_link_in:
+                prod_url_input = st.text_input(
+                    "Link sản phẩm:",
+                    placeholder="Dán link Shopee (s.shopee.vn, shopee.vn) hoặc TikTok Shop (vt.tiktok.com) vào đây...",
+                    key="input_product_url",
+                    label_visibility="collapsed"
+                )
+            with col_link_btn:
+                if st.button("⚡ LẤY TÊN & 3 ẢNH", key="btn_crawl_product_url", type="primary", use_container_width=True):
+                    if not prod_url_input.strip():
+                        st.warning("⚠️ Vui lòng dán link Shopee hoặc TikTok Shop vào trước nhé!")
+                    else:
+                        with st.spinner("🔄 Đang truy cập sàn TMĐT, tự động lấy tên và tải 3 ảnh chất lượng cao..."):
+                            crawl_res = fetch_product_info_from_url(prod_url_input.strip(), max_images=3)
+                        
+                        if crawl_res.get("success"):
+                            c_title = crawl_res.get("title", "")
+                            c_imgs = crawl_res.get("images", [])
+                            c_platform = crawl_res.get("platform", "Sàn TMĐT")
+                            
+                            # Cập nhật tên sản phẩm
+                            if c_title:
+                                st.session_state["input_prod_name"] = c_title
+                            
+                            # Cập nhật 3 ảnh vào danh sách ảnh
+                            if c_imgs:
+                                st.session_state["pasted_images"] = c_imgs
+                                st.session_state["pasted_hashes"] = set()
+                                for p_img in c_imgs:
+                                    st.session_state["pasted_hashes"].add(get_image_hash(p_img))
+                            
+                            # Tự động kích hoạt AI Gemini phân tích và viết kịch bản luôn
+                            if c_title:
+                                with st.spinner(f"🧠 AI đang viết kịch bản và prompt video cho sản phẩm {c_platform}..."):
+                                    first_img = c_imgs[0] if c_imgs else None
+                                    res_ai = generate_affiliate_content_with_gemini(c_title, clean_channel_name, image_input=first_img)
+                                    st.session_state["content_source"] = res_ai.get("source", "")
+                                    st.session_state["input_prod_feat"] = res_ai["feature"]
+                                    st.session_state["input_prod_bene"] = res_ai["benefit"]
+                                    st.session_state["script_content"] = "\n".join(res_ai["script_sentences"])
+                                    st.session_state["muse_prompt_content"] = res_ai["muse_prompt"]
+                                    st.session_state["post_caption"] = res_ai.get("post_caption", "")
+                                    st.session_state["last_analyzed_prod_name"] = c_title
+                                    st.session_state["script_counter"] = st.session_state.get("script_counter", 0) + 1
+                            
+                            st.toast(f"🎉 Đã lấy thành công tên và {len(c_imgs)} ảnh từ {c_platform}!", icon="🛒")
+                            st.rerun()
+                        else:
+                            st.error(f"❌ {crawl_res.get('error')}")
 
         with st.container(border=True):
             col_channel_label, col_top_reset = st.columns([2.0, 0.8])
