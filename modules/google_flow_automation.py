@@ -95,11 +95,11 @@ def generate_image_from_google_flow(prompt: str, image_path: str = None, output_
 
         page = context.pages[0] if context.pages else context.new_page()
 
-        # Mở trang ImageFX / Google Flow
-        target_url = "https://aitestkitchen.withgoogle.com/tools/image-fx"
+        # Mở trang chính thức Google Flow
+        target_url = "https://flow.google.com/"
         try:
             page.goto(target_url, wait_until="domcontentloaded", timeout=45000)
-            time.sleep(4)
+            time.sleep(3)
         except Exception as e:
             print(f"[Google Flow Bot] Tải trang {target_url} gặp lỗi: {e}")
 
@@ -113,14 +113,38 @@ def generate_image_from_google_flow(prompt: str, image_path: str = None, output_
         except Exception:
             pass
 
-        # Tìm ô nhập Prompt
+        # Vào không gian dự án làm việc: Bấm Dự án mới hoặc mở dự án đầu tiên
+        btn_new = page.locator("button:has-text('Dự án mới')").first
+        if btn_new.is_visible(timeout=3000):
+            print("[Google Flow Bot] Bấm nút 'Dự án mới'...")
+            btn_new.click()
+            time.sleep(4)
+        else:
+            first_proj = page.locator("a[href*='/project/']").first
+            if first_proj.is_visible(timeout=3000):
+                print("[Google Flow Bot] Mở dự án có sẵn...")
+                first_proj.click()
+                time.sleep(4)
+
+        # Cài đặt tỷ lệ 9:16 (TikTok/Reels) nếu có
+        try:
+            btn_settings = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i], button:has-text('Banana')").first
+            if btn_settings.is_visible(timeout=2000):
+                btn_settings.click()
+                time.sleep(1)
+                opt_916 = page.locator("button:has-text('9:16'), [role='menuitem']:has-text('9:16'), span:has-text('9:16')").first
+                if opt_916.is_visible(timeout=2000):
+                    opt_916.click()
+                    time.sleep(1)
+        except Exception:
+            pass
+
+        # Tìm ô nhập Prompt Google Flow
         prompt_box = None
         selectors = [
-            'textarea[placeholder*="Describe" i]',
-            'textarea[placeholder*="Mô tả" i]',
-            'textarea',
-            'div[contenteditable="true"]',
-            'input[type="text"]'
+            "div[aria-label*='Bạn muốn tạo những gì' i]",
+            "div[contenteditable='true']",
+            "textarea"
         ]
         for sel in selectors:
             loc = page.locator(sel).first
@@ -129,22 +153,14 @@ def generate_image_from_google_flow(prompt: str, image_path: str = None, output_
                 break
 
         if not prompt_box:
-            print("[Google Flow Bot] Không tìm thấy ô nhập prompt. Có thể cần đăng nhập lại tài khoản Google.")
+            print("[Google Flow Bot] Không tìm thấy ô nhập prompt trên Flow. Có thể cần đăng nhập lại tài khoản Google.")
             debug_path = os.path.join(DIRS["temp"], "google_flow_debug.png")
             page.screenshot(path=debug_path)
             context.close()
             return None
 
-        # Tải ảnh tham chiếu lên nếu có
-        if image_path and os.path.exists(image_path):
-            file_inputs = page.locator('input[type="file"]')
-            if file_inputs.count() > 0:
-                try:
-                    file_inputs.first.set_input_files(os.path.abspath(image_path))
-                    print(f"[Google Flow Bot] Đã nạp ảnh tham chiếu: {image_path}")
-                    time.sleep(2)
-                except Exception as up_err:
-                    print(f"[Google Flow Bot] Tải ảnh tham chiếu: {up_err}")
+        # Đếm số lượng ảnh hiện có trước khi tạo
+        prev_imgs_count = page.locator("img[alt*='Ô hiển thị hình ảnh' i], img[src*='/asb/']").count()
 
         # Điền prompt
         print(f"[Google Flow Bot] Điền câu lệnh tạo ảnh...")
@@ -152,72 +168,41 @@ def generate_image_from_google_flow(prompt: str, image_path: str = None, output_
         prompt_box.fill(prompt)
         time.sleep(1)
 
-        # Bấm nút Tạo (Generate)
-        gen_btn = page.locator('button:has-text("Generate"), button:has-text("Tạo"), button[aria-label*="Generate" i]').first
+        # Bấm nút Bắt đầu tạo (arrow_forward)
+        gen_btn = page.locator("button[aria-label*='Bắt đầu tạo' i], button:has-text('arrow_forward'), button:has-text('Generate')").first
         if gen_btn.is_visible(timeout=2000):
             gen_btn.click()
-            print("[Google Flow Bot] Đã bấm nút Generate...")
+            print("[Google Flow Bot] Đã bấm nút Bắt đầu tạo...")
         else:
             prompt_box.press("Enter")
             print("[Google Flow Bot] Nhấn Enter để tạo...")
 
-        # Chờ ảnh được tạo xong
+        # Chờ ảnh được tạo xong trên Google Flow
         print("[Google Flow Bot] Đang chờ Google Flow tạo ảnh...")
         start_wait = time.time()
         image_found = None
 
         while time.time() - start_wait < timeout_seconds:
             time.sleep(3)
-            img_candidates = page.locator('img[src*="googleusercontent"], img[src*="blob:"], img[alt*="Generated" i]')
-            if img_candidates.count() > 0:
-                for idx in range(img_candidates.count()):
-                    cand = img_candidates.nth(idx)
-                    box = cand.bounding_box()
-                    if box and box["width"] > 200 and box["height"] > 200:
-                        image_found = cand
-                        break
-            if image_found:
-                print("[Google Flow Bot] 🎉 Đã phát hiện ảnh kết quả tạo thành công!")
-                time.sleep(2)
+            curr_imgs = page.locator("img[alt*='Ô hiển thị hình ảnh' i], img[src*='/asb/']").all()
+            if len(curr_imgs) > prev_imgs_count:
+                image_found = curr_imgs[0]
                 break
 
-        # Tải ảnh về
+        if not image_found:
+            curr_imgs = page.locator("img[alt*='Ô hiển thị hình ảnh' i], img[src*='/asb/']").all()
+            if curr_imgs:
+                image_found = curr_imgs[0]
+
         downloaded = False
         if image_found:
             try:
-                dl_btn = page.locator('button[aria-label*="Download" i], button:has-text("Download"), button[title*="Download" i]').first
-                if dl_btn.is_visible(timeout=2000):
-                    with page.expect_download(timeout=10000) as download_info:
-                        dl_btn.click()
-                    download = download_info.value
-                    download.save_as(output_path)
-                    downloaded = True
-                    print(f"[Google Flow Bot] Đã tải ảnh qua nút Download về: {output_path}")
-            except Exception:
-                pass
-
-            if not downloaded:
-                try:
-                    src = image_found.get_attribute("src")
-                    if src and src.startswith("http"):
-                        import urllib.request
-                        req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0"})
-                        with urllib.request.urlopen(req, timeout=15) as resp:
-                            with open(output_path, "wb") as f_out:
-                                f_out.write(resp.read())
-                        downloaded = True
-                        print(f"[Google Flow Bot] Đã tải ảnh qua URL về: {output_path}")
-                    elif src and src.startswith("data:image"):
-                        b64 = src.split(",", 1)[1]
-                        with open(output_path, "wb") as f_out:
-                            f_out.write(base64.b64decode(b64))
-                        downloaded = True
-                    else:
-                        image_found.screenshot(path=output_path)
-                        downloaded = True
-                        print(f"[Google Flow Bot] Đã chụp ảnh phần tử về: {output_path}")
-                except Exception as get_err:
-                    print(f"[Google Flow Bot] Lỗi trích xuất ảnh: {get_err}")
+                time.sleep(2)
+                image_found.screenshot(path=output_path)
+                downloaded = True
+                print(f"[Google Flow Bot] 🎉 Đã trích xuất ảnh Google Flow về: {output_path}")
+            except Exception as e_sc:
+                print(f"[Google Flow Bot] Lỗi chụp element ảnh: {e_sc}")
 
         context.close()
         return output_path if (downloaded and os.path.exists(output_path)) else None
@@ -294,7 +279,7 @@ def generate_3_images_from_google_flow(
             if context:
                 try:
                     page = context.pages[0] if context.pages else context.new_page()
-                    target_url = "https://aitestkitchen.withgoogle.com/tools/image-fx"
+                    target_url = "https://flow.google.com/"
                     try:
                         page.goto(target_url, wait_until="domcontentloaded", timeout=40000)
                         time.sleep(3)
@@ -311,7 +296,34 @@ def generate_3_images_from_google_flow(
                     except Exception:
                         pass
 
-                    # Lần lượt tạo 3 ảnh
+                    # 1. Mở Dự án mới hoặc mở dự án gần nhất
+                    btn_new = page.locator("button:has-text('Dự án mới')").first
+                    if btn_new.is_visible(timeout=3000):
+                        print("[Google Flow Batch] Bấm nút 'Dự án mới'...")
+                        btn_new.click()
+                        time.sleep(4)
+                    else:
+                        first_proj = page.locator("a[href*='/project/']").first
+                        if first_proj.is_visible(timeout=3000):
+                            print("[Google Flow Batch] Mở dự án có sẵn...")
+                            first_proj.click()
+                            time.sleep(4)
+
+                    # 2. Đặt tỷ lệ 9:16 (chuẩn TikTok/Reels)
+                    try:
+                        btn_settings = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i], button:has-text('Banana')").first
+                        if btn_settings.is_visible(timeout=2000):
+                            btn_settings.click()
+                            time.sleep(1)
+                            opt_916 = page.locator("button:has-text('9:16'), [role='menuitem']:has-text('9:16'), span:has-text('9:16')").first
+                            if opt_916.is_visible(timeout=2000):
+                                opt_916.click()
+                                print("[Google Flow Batch] Đã kích hoạt tỷ lệ 9:16!")
+                                time.sleep(1)
+                    except Exception as e_rat:
+                        print(f"[Google Flow Batch] Thiết lập tỷ lệ: {e_rat}")
+
+                    # 3. Lần lượt tạo 3 ảnh
                     for idx in range(3):
                         sc_prompt = prompts[idx]["vi"]
                         sc_input_path = valid_paths[idx]
@@ -328,88 +340,51 @@ def generate_3_images_from_google_flow(
                         success_for_this_scene = False
 
                         try:
-                            # 1. Tìm ô nhập Prompt
+                            # Tìm ô nhập prompt trên Flow
+                            prompt_input = None
                             selectors = [
-                                'textarea[placeholder*="Describe" i]',
-                                'textarea[placeholder*="Mô tả" i]',
-                                'textarea',
-                                'div[contenteditable="true"]',
-                                'input[type="text"]'
+                                "div[aria-label*='Bạn muốn tạo những gì' i]",
+                                "div[contenteditable='true']",
+                                "textarea"
                             ]
-                            prompt_box = None
-                            for sel in selectors:
-                                loc = page.locator(sel).first
+                            for s in selectors:
+                                loc = page.locator(s).first
                                 if loc.is_visible(timeout=2000):
-                                    prompt_box = loc
+                                    prompt_input = loc
                                     break
 
-                            if prompt_box:
-                                # Đính kèm ảnh tham chiếu nếu có
-                                file_inputs = page.locator('input[type="file"]')
-                                if file_inputs.count() > 0:
-                                    try:
-                                        file_inputs.first.set_input_files(os.path.abspath(sc_input_path))
-                                        print(f"[Google Flow Batch] Đã nạp ảnh tham chiếu {idx+1}: {sc_input_path}")
-                                        time.sleep(2)
-                                    except Exception:
-                                        pass
-
-                                # Điền câu lệnh
-                                prompt_box.click()
-                                prompt_box.fill(sc_prompt)
+                            if prompt_input:
+                                prompt_input.click()
+                                prompt_input.fill(sc_prompt)
                                 time.sleep(1)
 
-                                # Bấm nút Tạo
-                                gen_btn = page.locator('button:has-text("Generate"), button:has-text("Tạo"), button[aria-label*="Generate" i]').first
-                                if gen_btn.is_visible(timeout=2000):
-                                    gen_btn.click()
-                                else:
-                                    prompt_box.press("Enter")
-                                
-                                # Chờ kết quả tạo ảnh
-                                start_t = time.time()
-                                image_found = None
-                                while time.time() - start_t < timeout_per_image:
-                                    time.sleep(2)
-                                    cand_imgs = page.locator('img[src*="googleusercontent"], img[src*="blob:"], img[alt*="Generated" i]')
-                                    if cand_imgs.count() > 0:
-                                        for c_i in range(cand_imgs.count()):
-                                            c_loc = cand_imgs.nth(c_i)
-                                            bbox = c_loc.bounding_box()
-                                            if bbox and bbox["width"] > 200 and bbox["height"] > 200:
-                                                image_found = c_loc
-                                                break
-                                    if image_found:
-                                        break
+                                # Đếm số lượng ảnh trước khi bấm
+                                prev_count = page.locator("img[alt*='Ô hiển thị hình ảnh' i], img[src*='/asb/']").count()
 
-                                if image_found:
-                                    # Tải ảnh về
-                                    dl_btn = page.locator('button[aria-label*="Download" i], button:has-text("Download")').first
-                                    if dl_btn.is_visible(timeout=2000):
-                                        try:
-                                            with page.expect_download(timeout=8000) as dl_info:
-                                                dl_btn.click()
-                                            dl = dl_info.value
-                                            dl.save_as(sc_out_path)
-                                            success_for_this_scene = True
-                                        except Exception:
-                                            pass
-                                    
-                                    if not success_for_this_scene:
-                                        try:
-                                            src_val = image_found.get_attribute("src")
-                                            if src_val and src_val.startswith("http"):
-                                                import urllib.request
-                                                req = urllib.request.Request(src_val, headers={"User-Agent": "Mozilla/5.0"})
-                                                with urllib.request.urlopen(req, timeout=12) as u_resp:
-                                                    with open(sc_out_path, "wb") as f_o:
-                                                        f_o.write(u_resp.read())
-                                                success_for_this_scene = True
-                                            else:
-                                                image_found.screenshot(path=sc_out_path)
-                                                success_for_this_scene = True
-                                        except Exception:
-                                            pass
+                                btn_gen = page.locator("button[aria-label*='Bắt đầu tạo' i], button:has-text('arrow_forward')").first
+                                if btn_gen.is_visible(timeout=3000):
+                                    btn_gen.click()
+                                    print(f"[Google Flow Batch] Đã bấm Bắt đầu tạo ảnh {idx+1}...")
+
+                                    start_w = time.time()
+                                    new_img = None
+                                    while time.time() - start_w < timeout_per_image:
+                                        time.sleep(3)
+                                        curr_imgs = page.locator("img[alt*='Ô hiển thị hình ảnh' i], img[src*='/asb/']").all()
+                                        if len(curr_imgs) > prev_count:
+                                            new_img = curr_imgs[0]
+                                            break
+
+                                    if not new_img:
+                                        curr_imgs = page.locator("img[alt*='Ô hiển thị hình ảnh' i], img[src*='/asb/']").all()
+                                        if curr_imgs:
+                                            new_img = curr_imgs[0]
+
+                                    if new_img:
+                                        time.sleep(2)
+                                        new_img.screenshot(path=sc_out_path)
+                                        success_for_this_scene = True
+                                        print(f"[Google Flow Batch] 🎉 Đã trích xuất thành công ảnh {idx+1} từ Flow: {sc_out_path}")
                         except Exception as scene_err:
                             print(f"[Google Flow Batch] Lỗi xử lý ảnh {idx+1}: {scene_err}")
 
