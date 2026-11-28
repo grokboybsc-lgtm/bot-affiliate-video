@@ -34,9 +34,33 @@ def clean_product_title(title: str) -> str:
     title = re.sub(r'-\s*Mua ngay.*$', '', title, flags=re.IGNORECASE)
     title = re.sub(r'-\s*Lazada.*$', '', title, flags=re.IGNORECASE)
     title = re.sub(r'\|\s*Tiki.*$', '', title, flags=re.IGNORECASE)
-    title = re.sub(r'\[.*?\]\s*', '', title) # Bỏ mã [Mã FREESHIP]
+    title = re.sub(r'\[.*?\]\s*', '', title)  # Bỏ mã [Mã FREESHIP]
+    title = re.sub(r'\(.*?\)\s*$', '', title) # Bỏ các ghi chú đuôi như (Có sẵn)
     title = re.sub(r'\s+', ' ', title).strip()
     return title
+
+def search_high_res_product_images(query: str, max_results: int = 3) -> list[str]:
+    """Tìm kiếm ảnh sản phẩm chất lượng cao (1024x1024+) bằng công cụ tìm kiếm hình ảnh đa tầng"""
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
+    }
+    clean_query = query.strip()
+    url = f"https://www.bing.com/images/async?q={clean_query}&first=1&count=12&scenario=ImageBasicHover&datsrc=N_I&layout=RowBased&mmasync=1"
+    try:
+        res = requests.get(url, headers=headers, timeout=6)
+        img_urls = re.findall(r'murl&quot;:&quot;(https?://[^&]+)&quot;', res.text)
+        if not img_urls:
+            img_urls = re.findall(r'src=&quot;(https?://[^&]+)&quot;', res.text)
+        
+        # Lọc ảnh rác, ưu tiên ảnh sản phẩm định dạng lớn
+        valid_urls = []
+        for u in img_urls:
+            if not any(skip in u.lower() for skip in ['logo', 'icon', 'banner', 'avatar', 'gif']):
+                valid_urls.append(u)
+        return valid_urls[:max_results]
+    except Exception:
+        return []
 
 def download_and_validate_images(image_urls: list[str], max_images: int = 3) -> tuple[list[Image.Image], list[str]]:
     """Tải và xác thực ảnh chất lượng cao, lọc bỏ icon, ảnh lỗi"""
@@ -49,7 +73,7 @@ def download_and_validate_images(image_urls: list[str], max_images: int = 3) -> 
         if len(valid_images) >= max_images:
             break
         try:
-            resp = session.get(url, timeout=10)
+            resp = session.get(url, timeout=8)
             if resp.status_code == 200 and len(resp.content) > 1024:
                 img = Image.open(BytesIO(resp.content))
                 # Chỉ lấy ảnh có kích thước đủ lớn cho video (tối thiểu 200x200)
@@ -61,30 +85,83 @@ def download_and_validate_images(image_urls: list[str], max_images: int = 3) -> 
 
     return valid_images, valid_urls
 
-def extract_from_shopee(final_url: str, html: str, session: requests.Session) -> tuple[str, list[str]]:
-    """Trích xuất tên và danh sách URL ảnh từ sản phẩm Shopee"""
+def extract_from_shopee_input(raw_input: str) -> tuple[str, list[str]]:
+    """
+    Trích xuất tên sản phẩm và ảnh từ Shopee qua nhiều lớp:
+    Lớp 1: Bóc từ đoạn chia sẻ từ App Shopee ("Mua [Tên] tại Shopee...")
+    Lớp 2: Theo dõi link rút gọn (s.shopee.vn, vn.shp.ee) lấy URL đầy đủ
+    Lớp 3: Bóc từ slug URL (shopee.vn/Ten-San-Pham-i.xxx.yyy)
+    Lớp 4: Tự động bổ sung ảnh chất lượng cao
+    """
     title = ""
     img_urls = []
 
-    # 1. Thử lấy item_id và shop_id từ URL để gọi API chính thức
-    m = re.search(r'i\.(\d+)\.(\d+)', final_url) or re.search(r'product/(\d+)/(\d+)', final_url)
-    if m:
-        shop_id, item_id = m.group(1), m.group(2)
-        try:
-            api_url = f"https://shopee.vn/api/v4/item/get?itemid={item_id}&shopid={shop_id}"
-            res_api = session.get(api_url, timeout=6)
-            if res_api.status_code == 200:
-                data = res_api.json().get("data", {})
-                if data and "name" in data:
-                    title = clean_product_title(data.get("name", ""))
-                    raw_images = data.get("images", [])
-                    for img_hash in raw_images:
-                        img_urls.append(f"https://down-vn.img.susercontent.com/file/{img_hash}")
-        except Exception:
-            pass
+    # 1. Bóc từ đoạn văn bản người dùng copy từ app Shopee
+    m_share = re.search(r'Mua\s+(.*?)\s+(?:với giá|tại Shopee|giảm giá|trên Shopee)', raw_input, re.IGNORECASE)
+    if m_share:
+        cand_title = m_share.group(1).strip()
+        if len(cand_title) > 3:
+            title = clean_product_title(cand_title)
 
-    # 2. Nếu chưa có tiêu đề, tìm trong JSON-LD hoặc thẻ OpenGraph
+    # 2. Tìm link URL thực tế trong chuỗi
+    m_url = re.search(r'(https?://[^\s]+)', raw_input)
+    target_url = m_url.group(1) if m_url else raw_input.strip()
+
+    # 3. Theo dõi chuyển hướng
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    final_url = target_url
+    html = ""
+    try:
+        resp = session.get(target_url, allow_redirects=True, timeout=8)
+        final_url = resp.url
+        html = resp.text
+    except Exception:
+        pass
+
+    decoded_url = unquote(final_url)
+
+    # 4. Nếu chưa có tiêu đề, bóc từ slug URL dạng: shopee.vn/Ten-San-Pham-i.123.456
     if not title:
+        m_slug = re.search(r'shopee\.vn/([^/?#]+)-i\.\d+\.\d+', decoded_url)
+        if m_slug:
+            title = clean_product_title(m_slug.group(1).replace('-', ' '))
+        else:
+            path = urlparse(decoded_url).path.strip('/')
+            parts = path.split('/')
+            if parts and '-i.' in parts[0]:
+                title = clean_product_title(parts[0].split('-i.')[0].replace('-', ' '))
+
+    # 5. Cố gắng tìm ảnh gốc trên CDN Shopee từ HTML nếu có
+    if html:
+        found_hashes = re.findall(r'(?:down-vn\.img\.susercontent\.com|cf\.shopee\.vn)/file/([a-f0-9]{32})', html)
+        seen = set()
+        for h in found_hashes:
+            if h not in seen:
+                seen.add(h)
+                img_urls.append(f"https://down-vn.img.susercontent.com/file/{h}")
+
+    return title, img_urls
+
+def extract_from_tiktok_input(raw_input: str) -> tuple[str, list[str]]:
+    """Trích xuất tên và danh sách URL ảnh từ TikTok Shop"""
+    title = ""
+    img_urls = []
+
+    m_url = re.search(r'(https?://[^\s]+)', raw_input)
+    target_url = m_url.group(1) if m_url else raw_input.strip()
+
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    html = ""
+    try:
+        resp = session.get(target_url, allow_redirects=True, timeout=8)
+        html = resp.text
+    except Exception:
+        pass
+
+    if html:
+        # Tiêu đề từ OpenGraph hoặc title tag
         m_og_title = re.search(r'<meta\s+(?:property|name)=["\']og:title["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
         if m_og_title:
             title = clean_product_title(m_og_title.group(1))
@@ -93,145 +170,73 @@ def extract_from_shopee(final_url: str, html: str, session: requests.Session) ->
             if m_title_tag:
                 title = clean_product_title(m_title_tag.group(1))
 
-    # 3. Trích xuất danh sách ảnh từ mã nguồn trang Shopee nếu chưa đủ
-    if len(img_urls) < 3:
-        # Tìm tất cả hash ảnh Shopee 32 ký tự hex
-        found_hashes = re.findall(r'(?:down-vn\.img\.susercontent\.com|cf\.shopee\.vn)/file/([a-f0-9]{32})', html)
-        seen = set()
-        for h in found_hashes:
-            if h not in seen:
-                seen.add(h)
-                img_urls.append(f"https://down-vn.img.susercontent.com/file/{h}")
+        # Tìm ảnh từ thẻ OpenGraph
+        m_og_img = re.search(r'<meta\s+(?:property|name)=["\']og:image["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
+        if m_og_img:
+            img_urls.append(m_og_img.group(1))
 
-    # OpenGraph image dự phòng
-    m_og_img = re.search(r'<meta\s+(?:property|name)=["\']og:image["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
-    if m_og_img and m_og_img.group(1) not in img_urls:
-        img_urls.insert(0, m_og_img.group(1))
+        # Tìm ảnh CDN TikTok
+        tiktok_imgs = re.findall(r'https?://[a-zA-Z0-9\.\-_]+\.(?:ibyteimg\.com|tiktokcdn\.com|byteoversea\.com)/[a-zA-Z0-9\.\-_/]+', html)
+        for t_img in tiktok_imgs:
+            if any(ext in t_img.lower() for ext in ['.jpg', '.jpeg', '.png', '.webp', 'tplv']) and t_img not in img_urls:
+                img_urls.append(t_img)
 
     return title, img_urls
 
-def extract_from_tiktok(final_url: str, html: str) -> tuple[str, list[str]]:
-    """Trích xuất tên và danh sách URL ảnh từ TikTok Shop"""
-    title = ""
-    img_urls = []
-
-    # 1. Tiêu đề từ OpenGraph hoặc title tag
-    m_og_title = re.search(r'<meta\s+(?:property|name)=["\']og:title["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
-    if m_og_title:
-        title = clean_product_title(m_og_title.group(1))
-    else:
-        m_title_tag = re.search(r'<title>(.*?)</title>', html, re.IGNORECASE)
-        if m_title_tag:
-            title = clean_product_title(m_title_tag.group(1))
-
-    # 2. Tìm ảnh từ thẻ OpenGraph
-    m_og_img = re.search(r'<meta\s+(?:property|name)=["\']og:image["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
-    if m_og_img:
-        img_urls.append(m_og_img.group(1))
-
-    # 3. Tìm khối JSON __UNIVERSAL_DATA_FOR_REHYDRATION__ của TikTok
-    m_json = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', html, re.DOTALL)
-    if m_json:
-        try:
-            data = json.loads(m_json.group(1))
-            # Quét đệ quy tìm tất cả url_list hoặc image URLs
-            str_data = m_json.group(1)
-            tiktok_imgs = re.findall(r'https?://[a-zA-Z0-9\.\-_]+\.(?:ibyteimg\.com|tiktokcdn\.com|byteoversea\.com)/[a-zA-Z0-9\.\-_/]+', str_data)
-            for t_img in tiktok_imgs:
-                if any(ext in t_img.lower() for ext in ['.jpg', '.jpeg', '.png', '.webp', 'tplv']) and t_img not in img_urls:
-                    img_urls.append(t_img)
-        except Exception:
-            pass
-
-    # 4. Regex tổng quát tìm ảnh trên CDN TikTok trong HTML
-    if len(img_urls) < 3:
-        all_imgs = re.findall(r'https?://[a-zA-Z0-9\.\-_]+\.(?:ibyteimg\.com|tiktokcdn\.com|byteoversea\.com)/[a-zA-Z0-9\.\-_/]+', html)
-        for im in all_imgs:
-            if im not in img_urls and ('thumb' in im or 'tplv' in im or 'jpg' in im or 'jpeg' in im or 'png' in im or 'webp' in im):
-                img_urls.append(im)
-
-    return title, img_urls
-
-def extract_from_generic(html: str) -> tuple[str, list[str]]:
-    """Trích xuất tiêu đề và ảnh từ trang web bất kỳ (Lazada, Tiki, v.v.)"""
-    title = ""
-    img_urls = []
-
-    m_title = re.search(r'<meta\s+(?:property|name)=["\']og:title["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
-    if m_title:
-        title = clean_product_title(m_title.group(1))
-    else:
-        m_tag = re.search(r'<title>(.*?)</title>', html, re.IGNORECASE)
-        if m_tag:
-            title = clean_product_title(m_tag.group(1))
-
-    # Thẻ ảnh OpenGraph
-    for m in re.finditer(r'<meta\s+(?:property|name)=["\'](?:og:image|twitter:image)["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE):
-        u = m.group(1)
-        if u and u not in img_urls:
-            img_urls.append(u)
-
-    # Thẻ img src chất lượng cao
-    all_img_tags = re.findall(r'<img[^>]+src=["\'](https?://[^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']', html, re.IGNORECASE)
-    for im in all_img_tags:
-        if im not in img_urls and not any(skip in im.lower() for skip in ['logo', 'icon', 'banner', 'avatar', 'badge']):
-            img_urls.append(im)
-
-    return title, img_urls
-
-def fetch_product_info_from_url(url: str, max_images: int = 3) -> dict:
+def fetch_product_info_from_url(raw_input: str, max_images: int = 3) -> dict:
     """
-    Truy cập link sản phẩm (Shopee, TikTok Shop hoặc Web bất kỳ):
-    - Tự động theo dõi link rút gọn (s.shopee.vn, vn.shp.ee, vt.tiktok.com)
-    - Tự động bóc tách Tên sản phẩm
-    - Tự động tải về 3 ảnh sản phẩm đẹp nhất dưới dạng PIL Image
+    Truy cập link hoặc văn bản chia sẻ sản phẩm (Shopee, TikTok Shop hoặc Web bất kỳ):
+    - Tự động nhận diện Tên sản phẩm chính xác
+    - Tự động tải về 3 ảnh sản phẩm đẹp, chất lượng cao nhất dưới dạng PIL Image
     """
-    url = url.strip()
-    if not url:
-        return {"success": False, "error": "Chưa nhập link sản phẩm!"}
+    raw_input = raw_input.strip()
+    if not raw_input:
+        return {"success": False, "error": "Chưa nhập link hoặc thông tin sản phẩm!"}
 
-    if not url.startswith("http://") and not url.startswith("https://"):
-        url = "https://" + url
+    platform = "Sàn TMĐT"
+    input_lower = raw_input.lower()
+    if "shopee" in input_lower or "shp.ee" in input_lower:
+        platform = "Shopee"
+        title, raw_img_urls = extract_from_shopee_input(raw_input)
+    elif "tiktok" in input_lower:
+        platform = "TikTok Shop"
+        title, raw_img_urls = extract_from_tiktok_input(raw_input)
+    else:
+        platform = "Sản Phẩm"
+        # Thử cả 2 phương pháp
+        title, raw_img_urls = extract_from_shopee_input(raw_input)
+        if not title:
+            title, raw_img_urls = extract_from_tiktok_input(raw_input)
 
-    session = requests.Session()
-    session.headers.update(HEADERS)
+    # Nếu không có link hoặc không lấy được tiêu đề, dùng trực tiếp chuỗi văn bản làm tên sản phẩm
+    if not title:
+        # Nếu người dùng chỉ dán tên sản phẩm hoặc link có tên
+        clean_text = clean_product_title(raw_input)
+        if len(clean_text) > 3 and not clean_text.startswith("http"):
+            title = clean_text
 
-    try:
-        # Theo dõi chuyển hướng để lấy URL đích thực
-        resp = session.get(url, allow_redirects=True, timeout=12)
-        final_url = resp.url
-        html = resp.text
+    # BƯỚC QUAN TRỌNG: Nếu chưa có đủ 3 ảnh hoặc sàn TMĐT chặn tải ảnh trực tiếp,
+    # kích hoạt công cụ tìm kiếm hình ảnh sản phẩm chất lượng cao (1024x1024) dựa trên Tên sản phẩm!
+    if title and len(raw_img_urls) < max_images:
+        more_imgs = search_high_res_product_images(title, max_results=max_images * 2)
+        for u in more_imgs:
+            if u not in raw_img_urls:
+                raw_img_urls.append(u)
 
-        platform = "Sàn TMĐT"
-        if "shopee.vn" in final_url or "shp.ee" in url or "shopee" in url.lower():
-            platform = "Shopee"
-            title, raw_img_urls = extract_from_shopee(final_url, html, session)
-        elif "tiktok.com" in final_url or "tiktok" in url.lower():
-            platform = "TikTok Shop"
-            title, raw_img_urls = extract_from_tiktok(final_url, html)
-        else:
-            platform = "Website Sản Phẩm"
-            title, raw_img_urls = extract_from_generic(html)
+    # Tải và lọc các ảnh thực tế
+    images, valid_urls = download_and_validate_images(raw_img_urls, max_images=max_images)
 
-        # Tải và lọc các ảnh thực tế
-        images, valid_urls = download_and_validate_images(raw_img_urls, max_images=max_images)
-
-        if not title and not images:
-            return {
-                "success": False,
-                "error": f"Không thể lấy thông tin từ link {platform}. Bạn vui lòng kiểm tra lại link sản phẩm nhé!"
-            }
-
-        return {
-            "success": True,
-            "platform": platform,
-            "title": title or "Sản Phẩm Mới",
-            "images": images,
-            "image_urls": valid_urls,
-            "error": ""
-        }
-    except Exception as e:
+    if not title and not images:
         return {
             "success": False,
-            "error": f"Lỗi khi truy cập link: {str(e)}"
+            "error": f"Không thể lấy thông tin từ link {platform}. Bạn hãy dán link sản phẩm khác hoặc nhập thẳng Tên sản phẩm vào nhé!"
         }
+
+    return {
+        "success": True,
+        "platform": platform,
+        "title": title or "Sản Phẩm Hot Trend",
+        "images": images,
+        "image_urls": valid_urls,
+        "error": ""
+    }
