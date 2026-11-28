@@ -3,15 +3,39 @@ import sys
 import time
 import re
 import socket
+import threading
 import subprocess
 
 def is_port_in_use(port: int = 8501) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1.0)
         return s.connect_ex(('127.0.0.1', port)) == 0
+
+def get_local_ip() -> str:
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
 
 def copy_to_clipboard(text: str):
     try:
         subprocess.run(['clip'], input=text.encode('utf-8'), check=True)
+    except Exception:
+        pass
+
+def drain_cloudflared_stdout(proc, log_file_path):
+    """Liên tục đọc stdout/stderr của cloudflared để tránh tràn buffer pipe trên Windows"""
+    try:
+        with open(log_file_path, "a", encoding="utf-8") as f:
+            for line in iter(proc.stdout.readline, ''):
+                if not line:
+                    break
+                f.write(line)
+                f.flush()
     except Exception:
         pass
 
@@ -21,14 +45,22 @@ def main():
     os.chdir(base_dir)
 
     print("=" * 72)
-    print("      🌐 KHỞI ĐỘNG HỆ THỐNG TRUY CẬP TỪ XA CHO BOT (DÙNG 4G / WI-FI NGOÀI)")
+    print("      🌐 KHỞI ĐỘNG HỆ THỐNG TRUY CẬP TỪ XA CHO BOT (DÙNG 4G / WI-FI)")
     print("=" * 72)
 
-    # 1. Kiểm tra Streamlit server
+    # 1. Kiểm tra và khởi động Streamlit server nếu chưa chạy
     if not is_port_in_use(8501):
         print("⏳ Đang khởi động Streamlit server trên cổng 8501...")
         subprocess.Popen(
-            [sys.executable, "-m", "streamlit", "run", "app.py", "--server.port", "8501", "--server.headless", "true"],
+            [
+                sys.executable, "-m", "streamlit", "run", "app.py",
+                "--server.port", "8501",
+                "--server.headless", "true",
+                "--server.enableCORS", "false",
+                "--server.enableXsrfProtection", "false",
+                "--server.address", "0.0.0.0",
+                "--server.websocketPingInterval", "10"
+            ],
             cwd=base_dir,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0
         )
@@ -50,9 +82,9 @@ def main():
         print("✅ Đã tải xong Cloudflare Tunnel!")
 
     # 3. Khởi động Cloudflare Tunnel
-    print("🚀 Đang thiết lập đường hầm bảo mật toàn cầu Cloudflare...")
+    print("🚀 Đang thiết lập đường hầm bảo mật Cloudflare...")
     cf_proc = subprocess.Popen(
-        [cloudflared_exe, "tunnel", "--url", "http://localhost:8501"],
+        [cloudflared_exe, "tunnel", "--url", "http://127.0.0.1:8501"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -62,11 +94,13 @@ def main():
 
     tunnel_url = None
     start_t = time.time()
-    while time.time() - start_t < 25:
+    initial_lines = []
+    while time.time() - start_t < 30:
         line = cf_proc.stdout.readline()
         if not line:
             time.sleep(0.1)
             continue
+        initial_lines.append(line)
         m = re.search(r'(https://[a-zA-Z0-9\-]+\.trycloudflare\.com)', line)
         if m:
             tunnel_url = m.group(1)
@@ -76,20 +110,49 @@ def main():
         print("❌ Không thể lấy đường link online. Vui lòng kiểm tra kết nối internet.")
         return
 
+    # Khởi chạy luồng đọc liên tục stdout của cloudflared để CHỐNG TREO PIPE BUFFER TRÊN WINDOWS
+    log_file_path = os.path.join(base_dir, "cloudflared.log")
+    with open(log_file_path, "w", encoding="utf-8") as f:
+        f.writelines(initial_lines)
+    drain_thread = threading.Thread(target=drain_cloudflared_stdout, args=(cf_proc, log_file_path), daemon=True)
+    drain_thread.start()
+
     # Tự động copy link vào Clipboard của máy tính
     copy_to_clipboard(tunnel_url)
 
-    # 4. Hiển thị thông tin và mã QR
+    # 4. Tạo file ảnh QR Code chất lượng cao và tự động mở lên màn hình
+    local_ip = get_local_ip()
+    wifi_url = f"http://{local_ip}:8501"
+    qr_img_path = os.path.join(base_dir, "qr_code_online.png")
+
+    try:
+        import qrcode
+        qr_img = qrcode.make(tunnel_url)
+        qr_img.save(qr_img_path)
+        # Mở ảnh QR trực tiếp để người dùng quét camera siêu nhạy, không sợ font CMD bị méo
+        if os.name == 'nt':
+            try:
+                os.startfile(qr_img_path)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    # 5. Hiển thị thông tin
     os.system('cls' if os.name == 'nt' else 'clear')
     print("=" * 72)
-    print("      🎉 ĐÃ BẬT LINK ONLINE THÀNH CÔNG! BẠN CÓ THỂ DÙNG 4G Ở BẤT CỨ ĐÂU")
+    print("      🎉 KẾT NỐI ONLINE THÀNH CÔNG! BẠN CÓ THỂ ĐIỀU KHIỂN TỪ ĐIỆN THOẠI")
     print("=" * 72)
-    print(f"\n👉 LINK TRUY CẬP (ĐÃ TỰ ĐỘNG COPY VÀO BỘ NHỚ TẠM CỦA BẠN):")
+    print(f"\n1️⃣ 👉 LINK DÙNG 4G / NGOÀI ĐƯỜNG (ĐÃ TỰ COPY VÀO BỘ NHỚ TẠM):")
     print(f"   \033[1;32m{tunnel_url}\033[0m")
-    print("\n💡 Bạn có thể dán link này vào Zalo / Messenger gửi sang điện thoại.")
-    print("📷 HOẶC MỞ CAMERA ĐIỆN THOẠI QUÉT TRỰC TIẾP MÃ QR NÀY ĐỂ MỞ BOT:")
-    print("-" * 72)
+    print("\n   📷 ĐÃ TỰ ĐỘNG BẬT ẢNH MÃ QR TRÊN MÀN HÌNH MÁY TÍNH (qr_code_online.png).")
+    print("   👉 Bạn chỉ cần đưa camera điện thoại hoặc Zalo lên quét ảnh là mở ngay!")
 
+    print(f"\n2️⃣ 📶 NẾU BẠN Ở NHÀ VÀ DÙNG CHUNG WI-FI (KHUYÊN DÙNG - CỰC NHANH, KHÔNG BAO GIỜ RỚT):")
+    print(f"   \033[1;36m{wifi_url}\033[0m")
+
+    print("\n" + "-" * 72)
+    print("📷 MÃ QR DỰ PHÒNG TRONG TERMINAL:")
     try:
         import qrcode
         qr = qrcode.QRCode(border=1)
@@ -99,11 +162,12 @@ def main():
         pass
 
     print("-" * 72)
-    print("✨ TẤT CẢ CÁC TÍNH NĂNG HOẠT ĐỘNG HOÀN TOÀN:")
-    print("   • Bấm 'Tạo video Muse.ai' trên điện thoại -> Máy tính ở nhà tự mở Chrome tạo video.")
+    print("✨ TÍNH NĂNG HOẠT ĐỘNG HOÀN TOÀN:")
+    print("   • Dán link Shopee / TikTok Shop trên điện thoại -> Tự lấy tên & 3 ảnh.")
+    print("   • Bấm 'Tạo video Muse.ai' trên điện thoại -> Máy tính tự động mở Chrome tạo video.")
     print("   • Đăng Reels lên Facebook, đăng video lên TikTok trực tiếp từ điện thoại.")
     print("=" * 72)
-    print("⚠️  LƯU Ý: HÃY GIỮ CỬA SỔ NÀY MỞ KHI BẠN RA NGOÀI ĐỂ ĐIỀU KHIỂN BOT TỪ XA.")
+    print("⚠️  LƯU Ý: HÃY GIỮ CỬA SỔ NÀY MỞ KHI DÙNG ĐIỆN THOẠI.")
     print("   (Nhấn Ctrl + C trên bàn phím nếu muốn tắt kết nối online)")
     print("=" * 72)
 
