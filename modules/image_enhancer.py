@@ -152,3 +152,103 @@ def enhance_and_uniquify_image(pil_img: Image.Image, style: str = "cinematic_war
         pass
 
     return img
+
+
+def compose_pro_image_prompt(product_name: str, channel: str = "") -> dict:
+    """
+    Sinh câu lệnh 'Kiểu PRO' chuẩn chỉnh giữ nguyên sản phẩm gốc,
+    xóa sạch watermark/logo sàn Shopee, xuất ảnh dọc 9:16 cho TikTok/Reels.
+    """
+    clean_name = product_name.strip() if product_name else "Sản phẩm"
+    clean_ch = channel.strip() if channel else "Đồ gia dụng"
+
+    # Tối ưu bối cảnh phù hợp ngành hàng
+    if "thời trang" in clean_ch.lower():
+        env_vi = "Không gian studio thời trang cao cấp, bục trưng bày tối giản (minimalist podium), ánh sáng lookbook mềm mại, sang trọng và có chiều sâu."
+        env_en = "Luxury high-fashion studio setting, minimalist pedestal podium, soft editorial lookbook lighting, elegant neutral background, high depth of field."
+    elif "mỹ phẩm" in clean_ch.lower():
+        env_vi = "Bàn trang điểm lát đá marble sáng bóng, hoa tươi tinh tế mờ ảo phía sau, ánh sáng tự nhiên trong trẻo tôn lên sự mịn màng và cao cấp."
+        env_en = "Luxury vanity countertop with polished marble, soft delicate floral accents blurred in the background, pure bright morning light emphasizing premium cosmetic packaging."
+    else: # Gia dụng / mặc định
+        env_vi = "Mặt bàn bếp lát đá marble hiện đại và sạch bóng, ánh sáng tự nhiên dịu nhẹ rọi qua cửa sổ, không gian ấm cúng, tinh tế và cao cấp."
+        env_en = "Luxury modern kitchen countertop with polished marble surface, soft natural daylight casting subtle realistic shadows, warm cozy high-end interior setting."
+
+    prompt_vi = f"""Hãy sử dụng hình ảnh sản phẩm tôi tải lên làm hình ảnh tham chiếu và TÁI TẠO thành một bức ảnh quảng cáo sản phẩm chuyên nghiệp, chất lượng cao cho: "{clean_name}".
+
+YÊU CẦU QUAN TRỌNG:
+
+1. GIỮ NGUYÊN SẢN PHẨM:
+- Giữ chính xác hình dáng, cấu tạo, màu sắc, chất liệu và tỷ lệ thực tế của sản phẩm gốc trong ảnh tham chiếu.
+- Không thay đổi thiết kế, không thêm hoặc bớt chi tiết.
+- Không làm sai thương hiệu, kiểu dáng hoặc đặc điểm nhận diện của sản phẩm.
+- Sản phẩm phải là chủ thể chính, rõ nét và chân thực.
+
+2. LOẠI BỎ HOÀN TOÀN:
+- Logo của shop bán hàng.
+- Watermark, tên cửa hàng, số điện thoại.
+- Khung viền, sticker, biểu tượng, icon quảng cáo.
+- Chữ khuyến mãi, giá bán, mã giảm giá.
+- Các chi tiết trang trí không thuộc sản phẩm.
+- Không thêm bất kỳ logo hay watermark mới nào.
+
+3. THIẾT KẾ HÌNH HỌA MỚI:
+- Tạo bối cảnh chụp ảnh sản phẩm cao cấp: {env_vi}
+- Ánh sáng studio chuyên nghiệp, đổ bóng tự nhiên.
+- Màu sắc hài hòa, sang trọng, có chiều sâu.
+- Bố cục đẹp mắt, sản phẩm nổi bật ngay từ cái nhìn đầu tiên.
+- Chất lượng hình ảnh photorealistic, sắc nét, chi tiết cao (8K).
+- Tạo cảm giác như ảnh được chụp bởi nhiếp ảnh gia quảng cáo chuyên nghiệp.
+
+4. BỐ CỤC:
+- Chỉ có sản phẩm và bối cảnh phù hợp.
+- Không có người, bàn tay hoặc nhân vật.
+- Không có chữ, tiêu đề, slogan hoặc thông tin bán hàng.
+- Không chia khung, không ghép nhiều ảnh.
+- Không tạo ảnh dạng poster hoặc banner.
+- Sản phẩm nằm ở vị trí trung tâm, chiếm khoảng 70–80% khung hình.
+
+5. ĐẦU RA:
+- Một ảnh duy nhất.
+- Tỷ lệ khung hình dọc 9:16 (chuẩn TikTok, Reels).
+- Độ phân giải cao, sạch sẽ, chân thực, chuyên nghiệp."""
+
+    prompt_en = f"""Use the uploaded product photo as the strict visual reference and recreate it into a high-end, professional commercial product advertisement photograph for: "{clean_name}".
+
+CRITICAL REQUIREMENTS:
+
+1. PRESERVE THE ORIGINAL PRODUCT:
+- Keep the exact shape, structure, color, material, labels, and realistic proportions of the original product shown in the reference image.
+- Do not alter the design, do not add or remove parts.
+- Maintain brand accuracy, packaging silhouette, and key identity features.
+- The product must be the primary, sharp, and hyper-realistic subject.
+
+2. COMPLETELY REMOVE:
+- Any seller/shop logos, watermarks, phone numbers, store names.
+- Promo badges, discount stickers, voucher frames, or banner graphics.
+- All promotional text, price tags, and unrelated decorative graphics.
+- Do NOT add any new logos or watermarks.
+
+3. NEW PREMIUM ENVIRONMENT:
+- Breathtaking commercial setting: {env_en}
+- Professional studio lighting with subtle, natural contact shadows.
+- Harmonious, luxurious color palette with rich depth of field.
+- Award-winning photorealistic quality, 8k resolution, razor-sharp details.
+- Shot on 50mm f/1.8 lens, commercial product photography excellence.
+
+4. COMPOSITION:
+- Product and fitting background only.
+- No humans, no hands, no background characters.
+- No typography, no subtitles, no slogans, no overlay text.
+- Clean single frame, no collage, no poster style.
+- Product centered, occupying approximately 70-80% of the vertical frame.
+
+5. OUTPUT:
+- Single photorealistic image.
+- Vertical aspect ratio 9:16 (optimized for TikTok and Reels). --ar 9:16"""
+
+    return {
+        "vi": prompt_vi,
+        "en": prompt_en,
+        "env_vi": env_vi,
+        "env_en": env_en
+    }

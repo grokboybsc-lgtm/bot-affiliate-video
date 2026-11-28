@@ -45,7 +45,7 @@ from modules.social_manager import (
     clean_tiktok_caption
 )
 from modules.product_crawler import fetch_product_info_from_url
-from modules.image_enhancer import generate_google_flow_prompts, enhance_and_uniquify_image
+from modules.image_enhancer import generate_google_flow_prompts, enhance_and_uniquify_image, compose_pro_image_prompt
 from create_sample_assets import create_product_slide, create_clean_background_slide
 
 # Cấu hình giao diện Streamlit
@@ -523,23 +523,41 @@ with tab_single:
                 with tab_step2_flow:
                     col_p_left, col_p_right = st.columns([1.5, 1.1])
                     with col_p_left:
-                        st.markdown("**1️⃣ Copy 3 Prompt Tiếng Anh Chuẩn Studio Dán Vào Google Flow:**")
-                        col_gf_link1, col_gf_link2 = st.columns(2)
+                        st.markdown("**1️⃣ Chọn Câu Lệnh Prompt Dán Vào Google Flow / ChatGPT / Midjourney:**")
+                        col_gf_link1, col_gf_link2, col_gf_link3 = st.columns(3)
                         with col_gf_link1:
-                            st.markdown("<a href='https://aitestkitchen.withgoogle.com/tools/image-fx' target='_blank' style='display: block; text-align: center; background: #1a73e8; color: white; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.85rem;'>👉 Mở Google ImageFX / Flow ↗</a>", unsafe_allow_html=True)
+                            st.markdown("<a href='https://aitestkitchen.withgoogle.com/tools/image-fx' target='_blank' style='display: block; text-align: center; background: #1a73e8; color: white; padding: 6px 4px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.8rem;'>👉 Google Flow ↗</a>", unsafe_allow_html=True)
                         with col_gf_link2:
-                            st.markdown("<a href='https://www.canva.com/' target='_blank' style='display: block; text-align: center; background: #7c3aed; color: white; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.85rem;'>👉 Mở Canva AI ↗</a>", unsafe_allow_html=True)
-                        
-                        gf_p_list = st.session_state.get("google_flow_prompts", [])
-                        if not gf_p_list:
-                            curr_n = st.session_state.get("input_prod_name", "").strip()
-                            f_img = st.session_state["pasted_images"][0] if st.session_state["pasted_images"] else None
-                            gf_p_list = generate_google_flow_prompts(curr_n, clean_channel_name, image_input=f_img)
-                            st.session_state["google_flow_prompts"] = gf_p_list
+                            st.markdown("<a href='https://chatgpt.com/' target='_blank' style='display: block; text-align: center; background: #10a37f; color: white; padding: 6px 4px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.8rem;'>👉 ChatGPT ↗</a>", unsafe_allow_html=True)
+                        with col_gf_link3:
+                            st.markdown("<a href='https://www.canva.com/' target='_blank' style='display: block; text-align: center; background: #7c3aed; color: white; padding: 6px 4px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.8rem;'>👉 Canva AI ↗</a>", unsafe_allow_html=True)
 
-                        for p_i, p_item in enumerate(gf_p_list):
-                            st.markdown(f"**{p_item.get('scene', f'Cảnh {p_i+1}')}** — *{p_item.get('desc', '')}*")
-                            st.code(p_item.get("prompt", ""), language="text")
+                        curr_n = st.session_state.get("input_prod_name", "").strip() or prod_name.strip()
+                        pro_data = compose_pro_image_prompt(curr_n, clean_channel_name)
+
+                        tab_mode_pro, tab_mode_scenes = st.tabs([
+                            "👑 Câu Lệnh 'Kiểu PRO' (Giữ 100% Sản Phẩm - Dọc 9:16)",
+                            "🎬 3 Phân Cảnh Studio (Hero, Action, Result)"
+                        ])
+
+                        with tab_mode_pro:
+                            st.caption("💡 **Cách dùng:** Tải 1 ảnh Shopee về máy -> Mở công cụ AI (Google Flow / ChatGPT) -> Tải ảnh lên làm ảnh tham chiếu (Reference Image) -> Copy prompt này dán vào:")
+                            sub_vi, sub_en = st.tabs(["🇻🇳 Tiếng Việt (ChatGPT / Flow)", "🇺🇸 Tiếng Anh (Midjourney / Flux)"])
+                            with sub_vi:
+                                st.code(pro_data["vi"], language="text")
+                            with sub_en:
+                                st.code(pro_data["en"], language="text")
+
+                        with tab_mode_scenes:
+                            gf_p_list = st.session_state.get("google_flow_prompts", [])
+                            if not gf_p_list:
+                                f_img = st.session_state["pasted_images"][0] if st.session_state["pasted_images"] else None
+                                gf_p_list = generate_google_flow_prompts(curr_n, clean_channel_name, image_input=f_img)
+                                st.session_state["google_flow_prompts"] = gf_p_list
+
+                            for p_i, p_item in enumerate(gf_p_list):
+                                st.markdown(f"**{p_item.get('scene', f'Cảnh {p_i+1}')}** — *{p_item.get('desc', '')}*")
+                                st.code(p_item.get("prompt", ""), language="text")
 
                     with col_p_right:
                         st.markdown("**2️⃣ Nạp 3 Ảnh Mới Tạo Từ Flow AI Vào Đây:**")
