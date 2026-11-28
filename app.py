@@ -355,6 +355,27 @@ with st.sidebar:
     selected_voice = VOICES["nu_hoaimy"] if "Hoài My" in voice_choice else VOICES["nam_namminh"]
     
     st.markdown("---")
+    st.markdown("### 🔌 Kết Nối Công Cụ AI Tự Động")
+    with st.container(border=True):
+        gf_conn = is_google_flow_logged_in()
+        muse_conn = is_muse_logged_in()
+        
+        if gf_conn:
+            st.markdown("🟢 **Google Flow:** `Đã kết nối` ✅")
+        else:
+            st.markdown("⚪ **Google Flow:** `Chưa kết nối` ❌")
+            st.caption("Bấm đúp file `login_google_flow.bat` để đăng nhập 1 lần.")
+
+        if muse_conn:
+            st.markdown("🟢 **Muse.ai:** `Đã kết nối` ✅")
+        else:
+            st.markdown("⚪ **Muse.ai:** `Chưa kết nối` ❌")
+            st.caption("Bấm đúp file `login_muse.bat` để đăng nhập 1 lần.")
+
+        if st.button("🔄 Kiểm Tra Lại Kết Nối", key="btn_recheck_tools_sidebar", use_container_width=True):
+            st.rerun()
+
+    st.markdown("---")
     st.markdown("### 🧠 Bộ Não AI (Google Gemini)")
     gemini_key = get_gemini_api_key()
     has_gemini = bool(gemini_key)
@@ -406,6 +427,26 @@ with st.sidebar:
 # MAIN CONTENT
 st.markdown('<p class="main-title">🎬 AI Video Affiliate Studio</p>', unsafe_allow_html=True)
 st.markdown('<p class="sub-title">Tự động viết kịch bản, lồng tiếng AI tiếng Việt, tạo phụ đề động và dựng video dọc 9:16 chuẩn TikTok / Facebook Reels</p>', unsafe_allow_html=True)
+
+# BẢNG THÔNG BÁO TRẠNG THÁI KẾT NỐI TOÀN BỘ CÔNG CỤ AI
+col_stat_gf, col_stat_muse, col_stat_gemini = st.columns(3)
+with col_stat_gf:
+    if is_google_flow_logged_in():
+        st.markdown("<div style='background: #10b98115; border: 1px solid #10b98150; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #10b981; font-weight: bold;'>🟢 Google Flow: Đã kết nối</span></div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div style='background: #f59e0b15; border: 1px solid #f59e0b50; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #f59e0b; font-weight: bold;'>⚪ Google Flow: Chưa đăng nhập</span></div>", unsafe_allow_html=True)
+with col_stat_muse:
+    if is_muse_logged_in():
+        st.markdown("<div style='background: #10b98115; border: 1px solid #10b98150; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #10b981; font-weight: bold;'>🟢 Muse.ai: Đã kết nối</span></div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div style='background: #f59e0b15; border: 1px solid #f59e0b50; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #f59e0b; font-weight: bold;'>⚪ Muse.ai: Chưa đăng nhập</span></div>", unsafe_allow_html=True)
+with col_stat_gemini:
+    if has_gemini:
+        st.markdown("<div style='background: #10b98115; border: 1px solid #10b98150; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #10b981; font-weight: bold;'>🟢 Gemini AI: Đang bật</span></div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div style='background: #f59e0b15; border: 1px solid #f59e0b50; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #f59e0b; font-weight: bold;'>⚡ AI: Chế độ Cục bộ</span></div>", unsafe_allow_html=True)
+
+st.markdown("<div style='margin-bottom: 12px;'></div>", unsafe_allow_html=True)
 
 tab_single, tab_gallery = st.tabs(["🚀 Tạo Video Mới", "📁 Kho Video Đã Xuất"])
 
