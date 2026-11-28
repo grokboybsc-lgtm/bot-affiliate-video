@@ -1,5 +1,6 @@
 import os
 import sys
+import re
 import json
 import time
 import subprocess
@@ -972,3 +973,48 @@ def publish_facebook_reel(
 
     except Exception as e:
         return False, f"Lỗi khi kết nối Facebook Graph API: {str(e)}"
+
+def compose_facebook_caption(base_caption: str, affiliate_link: str) -> str:
+    """
+    Tự động định dạng bài đăng Facebook Reels chuẩn affiliate theo yêu cầu:
+    1. Đặt link affiliate Shopee ngay trên đầu bài viết.
+    2. Giữ nguyên nội dung mô tả, các gạch đầu dòng tính năng.
+    3. Chèn link affiliate vào sau câu kêu gọi giỏ hàng: '🛒 Sản phẩm có trong giỏ hàng! <link>'.
+    4. Giữ nguyên các hashtag ở cuối bài.
+    """
+    link = affiliate_link.strip() if affiliate_link else ""
+    if not link:
+        return base_caption
+
+    cap = base_caption.strip()
+    # Dọn dẹp link cũ nếu có trong caption để tránh bị lặp nhiều lần
+    cap = re.sub(r'https?://\S+', '', cap)
+    cap = re.sub(r'[ \t]+', ' ', cap)
+    cap = re.sub(r'\n{3,}', '\n\n', cap).strip()
+
+    # Chèn link vào dòng giỏ hàng
+    if "🛒" in cap:
+        cap = re.sub(r'🛒[^\n]+', rf'\g<0> {link}', cap)
+    elif "giỏ hàng" in cap.lower() or "mua ngay" in cap.lower():
+        cap = re.sub(r'([^\n]*(?:giỏ hàng|mua ngay)[^\n]*)', rf'\1 {link}', cap, flags=re.IGNORECASE)
+    else:
+        parts = cap.rsplit('#', 1)
+        if len(parts) == 2:
+            cap = f"{parts[0].strip()}\n\n🛒 Sản phẩm có trong giỏ hàng! {link}\n\n#{parts[1]}"
+        else:
+            cap = f"{cap}\n\n🛒 Sản phẩm có trong giỏ hàng! {link}"
+
+    # Đặt link ngay đầu bài viết (nếu chưa có)
+    if not cap.startswith(link):
+        cap = f"{link}\n{cap}"
+
+    return cap
+
+def clean_tiktok_caption(base_caption: str) -> str:
+    """
+    Làm sạch bài đăng TikTok, xóa toàn bộ link web/Shopee/Lazada để không bị vi phạm chính sách của TikTok
+    """
+    cap = re.sub(r'https?://\S+', '', base_caption)
+    cap = re.sub(r'[ \t]+', ' ', cap)
+    cap = re.sub(r'\n{3,}', '\n\n', cap).strip()
+    return cap

@@ -40,7 +40,9 @@ from modules.social_manager import (
     fetch_facebook_pages,
     publish_facebook_reel,
     check_facebook_token_permissions,
-    get_permanent_page_token
+    get_permanent_page_token,
+    compose_facebook_caption,
+    clean_tiktok_caption
 )
 from modules.product_crawler import fetch_product_info_from_url
 from create_sample_assets import create_product_slide, create_clean_background_slide
@@ -456,6 +458,7 @@ with tab_single:
                             c_title = crawl_res.get("title", "")
                             c_imgs = crawl_res.get("images", [])
                             c_platform = crawl_res.get("platform", "Sàn TMĐT")
+                            st.session_state["product_affiliate_link"] = prod_url_input.strip()
                             
                             # Cập nhật tên sản phẩm
                             if c_title:
@@ -1243,11 +1246,30 @@ with tab_single:
                 soc_cfg_post = load_social_config()
                 
                 # ==============================================================
-                # Ô 1: ĐĂNG LÊN FACEBOOK REELS (CÓ KHUNG VIỀN RIÊNG, NÚT RIÊNG)
+                # Ô 1: ĐĂNG LÊN FACEBOOK REELS (TỰ ĐỘNG CHÈN LINK SHOPEE Ở ĐẦU & GIỎ HÀNG)
                 # ==============================================================
                 with col_pt_fb:
                     with st.container(border=True):
                         st.markdown("#### 📘 Ô Đăng Facebook Reels")
+                        aff_link_val = st.session_state.get("product_affiliate_link", "")
+                        fb_aff_link = st.text_input(
+                            "🔗 Link Affiliate Shopee (để chèn vào bài đăng Facebook):",
+                            value=aff_link_val,
+                            placeholder="Dán link Shopee https://s.shopee.vn/... vào đây",
+                            key="input_fb_affiliate_link"
+                        )
+                        if fb_aff_link != aff_link_val:
+                            st.session_state["product_affiliate_link"] = fb_aff_link.strip()
+
+                        # Tự động tạo caption Facebook có link ở đầu & giỏ hàng theo đúng yêu cầu
+                        fb_auto_cap = compose_facebook_caption(auto_caption, fb_aff_link)
+                        fb_caption = st.text_area(
+                            "📝 Bài đăng Facebook Reels (tự động có link đầu & link giỏ hàng):",
+                            value=fb_auto_cap,
+                            height=200,
+                            key=f"ta_fb_post_caption_{st.session_state.get('script_counter', 0)}"
+                        )
+
                         fb_pages_saved = soc_cfg_post.get("facebook_config", {}).get("saved_pages", [])
                         if not fb_pages_saved:
                             st.warning("⚠️ Chưa có Fanpage nào được kết nối!")
@@ -1287,7 +1309,7 @@ with tab_single:
                                         page_id=p_obj["id"],
                                         page_token=p_obj["access_token"],
                                         video_path=latest,
-                                        description=auto_caption,
+                                        description=fb_caption,
                                         schedule_timestamp=scheduled_ts if is_scheduled_mode else None
                                     )
                                     if fb_ok:
@@ -1298,11 +1320,20 @@ with tab_single:
                                 fb_stat.success("🎉 Đã hoàn tất đăng video lên Facebook Reels!")
 
                 # ==============================================================
-                # Ô 2: ĐĂNG LÊN TIKTOK (CÓ KHUNG VIỀN RIÊNG, NÚT RIÊNG)
+                # Ô 2: ĐĂNG LÊN TIKTOK (GIỮ NGUYÊN SẠCH SẼ, TUYỆT ĐỐI KHÔNG CHỨA LINK)
                 # ==============================================================
                 with col_pt_tt:
                     with st.container(border=True):
                         st.markdown("#### 🎵 Ô Đăng Lên TikTok")
+                        # Tự động tạo caption TikTok sạch sẽ (không chứa bất kỳ link sàn TMĐT nào)
+                        tt_auto_cap = clean_tiktok_caption(auto_caption)
+                        tt_caption = st.text_area(
+                            "📝 Bài đăng TikTok (giữ nguyên sạch sẽ, không chứa link sàn TMĐT):",
+                            value=tt_auto_cap,
+                            height=200,
+                            key=f"ta_tt_post_caption_{st.session_state.get('script_counter', 0)}"
+                        )
+
                         tt_chan_list = soc_cfg_post.get("tiktok_channels", [])
                         tt_chan_names = [f"{ch.get('icon', '📱')} {ch['name']}" for ch in tt_chan_list]
                         
@@ -1343,7 +1374,7 @@ with tab_single:
                                 tt_prog.progress(min(max(f, 0.0), 1.0))
                             tt_ok, tt_res = post_video_to_tiktok(
                                 video_path=latest,
-                                caption=auto_caption,
+                                caption=tt_caption,
                                 slug=sel_tt_slug,
                                 is_draft=is_draft_mode,
                                 schedule_datetime=scheduled_dt if is_scheduled_mode else None,
@@ -1361,13 +1392,13 @@ with tab_single:
                     post_prog = st.progress(0.0)
                     post_stat = st.empty()
                     
-                    # 1. Đăng lên TikTok
+                    # 1. Đăng lên TikTok (dùng tt_caption không link)
                     def update_tt_both(m, f):
                         post_stat.info(f"🎵 TikTok: {m}")
                         post_prog.progress(min(max(f * 0.5, 0.0), 0.5))
                     tt_ok, tt_res = post_video_to_tiktok(
                         video_path=latest,
-                        caption=auto_caption,
+                        caption=tt_caption,
                         slug=sel_tt_slug,
                         is_draft=is_draft_mode,
                         schedule_datetime=scheduled_dt if is_scheduled_mode else None,
@@ -1379,7 +1410,7 @@ with tab_single:
                         st.error(f"❌ TikTok ({sel_tt_name}): {tt_res}")
                     post_prog.progress(0.5)
 
-                    # 2. Đăng lên Facebook Reels
+                    # 2. Đăng lên Facebook Reels (dùng fb_caption có link ở đầu & giỏ hàng)
                     if not sel_page_names:
                         st.warning("⚠️ Chưa chọn Fanpage Facebook nào để đăng!")
                     else:
@@ -1390,9 +1421,14 @@ with tab_single:
                                 page_id=p_obj["id"],
                                 page_token=p_obj["access_token"],
                                 video_path=latest,
-                                description=auto_caption,
+                                description=fb_caption,
                                 schedule_timestamp=scheduled_ts if is_scheduled_mode else None
                             )
+                            if fb_ok:
+                                st.success(f"✅ Fanpage '{pn}': {fb_res}")
+                            else:
+                                st.error(f"❌ Fanpage '{pn}': {fb_res}")
+                            post_prog.progress(0.5 + 0.5 * ((p_idx + 1) / len(sel_page_names)))
                             if fb_ok:
                                 st.success(f"✅ Fanpage '{pn}': {fb_res}")
                             else:
