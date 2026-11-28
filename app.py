@@ -584,8 +584,9 @@ with tab_single:
 
                         with tab_mode_pro:
                             st.caption("💡 **Cách dùng:** Tải 1 ảnh Shopee về máy -> Mở công cụ AI (Google Flow / ChatGPT) -> Tải ảnh lên làm ảnh tham chiếu (Reference Image) -> Copy prompt này dán vào:")
-                            sub_vi, sub_en = st.tabs(["🇻🇳 Tiếng Việt (ChatGPT / Flow)", "🇺🇸 Tiếng Anh (Midjourney / Flux)"])
+                            sub_vi, sub_en = st.tabs(["🇻🇳 Tiếng Việt (ChatGPT / Google Flow - Mặc định ⭐)", "🇺🇸 Tiếng Anh (Midjourney / Flux)"])
                             with sub_vi:
+                                st.info("⭐ **Mặc định khuyên dùng:** Bản Tiếng Việt chuẩn 'Kiểu PRO' giữ nguyên 100% sản phẩm và xóa sạch logo sàn:")
                                 st.code(pro_data["vi"], language="text")
                             with sub_en:
                                 st.code(pro_data["en"], language="text")
@@ -616,7 +617,7 @@ with tab_single:
                                         temp_ref = os.path.join(DIRS["temp"], "ref_shopee_product.png")
                                         st.session_state["pasted_images"][0].convert("RGB").save(temp_ref)
                                         out_gf_file = generate_image_from_google_flow(
-                                            prompt=pro_data["en"],
+                                            prompt=pro_data["vi"], # Mặc định dùng câu lệnh 'Kiểu PRO' Tiếng Việt cho Google Flow
                                             image_path=temp_ref
                                         )
                                     if out_gf_file and os.path.exists(out_gf_file):
