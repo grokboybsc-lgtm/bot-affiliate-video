@@ -325,7 +325,7 @@ def generate_3_images_from_google_flow(
 
                     # 3. Lần lượt tạo 3 ảnh
                     for idx in range(3):
-                        sc_prompt = prompts[idx]["vi"]
+                        sc_prompt = prompts[idx].get("flow_prompt") or prompts[idx]["desc"]
                         sc_input_path = valid_paths[idx]
                         sc_title = prompts[idx]["title"]
                         sc_out_path = os.path.join(DIRS["temp"], f"flow_ai_batch_{timestamp}_{idx+1}.png")
@@ -383,6 +383,17 @@ def generate_3_images_from_google_flow(
                                     if new_img:
                                         time.sleep(2)
                                         new_img.screenshot(path=sc_out_path)
+                                        # Nâng cấp độ phân giải Lanczos chuẩn video dọc
+                                        try:
+                                            pil_im = Image.open(sc_out_path)
+                                            w_curr, h_curr = pil_im.size
+                                            if w_curr < 600 or h_curr < 1000:
+                                                tgt_w = 720
+                                                tgt_h = int(tgt_w * (h_curr / w_curr))
+                                                pil_im = pil_im.resize((tgt_w, tgt_h), Image.Resampling.LANCZOS)
+                                                pil_im.save(sc_out_path)
+                                        except Exception:
+                                            pass
                                         success_for_this_scene = True
                                         print(f"[Google Flow Batch] 🎉 Đã trích xuất thành công ảnh {idx+1} từ Flow: {sc_out_path}")
                         except Exception as scene_err:

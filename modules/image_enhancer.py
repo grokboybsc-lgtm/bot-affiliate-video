@@ -345,12 +345,15 @@ CRITICAL REQUIREMENTS:
 4. COMPOSITION: Product centered occupying 70-80% of vertical frame. No humans, no hands, no overlay text, clean single frame.
 5. OUTPUT: Single photorealistic image, vertical 9:16 aspect ratio (TikTok/Reels format). --ar 9:16"""
 
+        flow_p = f"Ảnh quảng cáo sản phẩm thương mại cho: {clean_name}. {sc['desc']}. Bối cảnh: {sc['env_vi']} Sản phẩm nổi bật ở trung tâm, không có người, không có chữ, ánh sáng studio, photorealistic 8k, tỷ lệ 9:16"
+
         results.append({
             "id": sc["id"],
             "title": sc["title"],
             "desc": sc["desc"],
             "vi": p_vi,
-            "en": p_en
+            "en": p_en,
+            "flow_prompt": flow_p
         })
 
     return results
