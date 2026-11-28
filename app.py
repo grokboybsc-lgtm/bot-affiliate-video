@@ -474,9 +474,9 @@ with tab_single:
                                 st.session_state["is_images_uniquified"] = False
                                 st.session_state["google_flow_prompts"] = []
                             
-                            # Tự động kích hoạt AI Gemini phân tích và viết kịch bản luôn
+                            # Tự động kích hoạt AI Gemini phân tích, viết kịch bản VÀ sinh luôn 3 prompt Google Flow
                             if c_title:
-                                with st.spinner(f"🧠 AI đang viết kịch bản và prompt video cho sản phẩm {c_platform}..."):
+                                with st.spinner(f"🧠 AI đang viết kịch bản, prompt video và 3 prompt Google Flow cho {c_platform}..."):
                                     first_img = c_imgs[0] if c_imgs else None
                                     res_ai = generate_affiliate_content_with_gemini(c_title, clean_channel_name, image_input=first_img)
                                     st.session_state["content_source"] = res_ai.get("source", "")
@@ -487,11 +487,146 @@ with tab_single:
                                     st.session_state["post_caption"] = res_ai.get("post_caption", "")
                                     st.session_state["last_analyzed_prod_name"] = c_title
                                     st.session_state["script_counter"] = st.session_state.get("script_counter", 0) + 1
+                                    
+                                    # Tự động tạo sẵn 3 câu prompt Google Flow ngay sau khi lấy link
+                                    st.session_state["google_flow_prompts"] = generate_google_flow_prompts(c_title, clean_channel_name, image_input=first_img)
                             
-                            st.toast(f"🎉 Đã lấy thành công tên và {len(c_imgs)} ảnh từ {c_platform}!", icon="🛒")
+                            st.toast(f"🎉 Đã lấy thành công tên, 3 ảnh và 3 prompt Google Flow từ {c_platform}!", icon="🛒")
                             st.rerun()
                         else:
                             st.error(f"❌ {crawl_res.get('error')}")
+
+        # =========================================================================
+        # BƯỚC 2: CHUYỂN QUA FLOW AI TẠO 3 ẢNH ĐỘC QUYỀN (CHỐNG 0 VIEW)
+        # =========================================================================
+        if st.session_state.get("pasted_images"):
+            with st.container(border=True):
+                col_st2_title, col_st2_status = st.columns([2.0, 1.0])
+                with col_st2_title:
+                    st.markdown("### 🎨 Bước 2: Chuyển Sang Flow AI Tạo 3 Ảnh Độc Quyền (Chống 0 View)")
+                with col_st2_status:
+                    if st.session_state.get("is_images_uniquified"):
+                        st.markdown("<div style='text-align: right; padding-top: 8px;'><span style='background: #10b98125; color: #10b981; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 0.85rem;'>🛡️ ĐÃ BẢO VỆ ĐỘC QUYỀN</span></div>", unsafe_allow_html=True)
+                    else:
+                        st.markdown("<div style='text-align: right; padding-top: 8px;'><span style='background: #f59e0b25; color: #f59e0b; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 0.85rem;'>⚠️ ẢNH GỐC SÀN TMĐT</span></div>", unsafe_allow_html=True)
+                
+                if st.session_state.get("is_images_uniquified"):
+                    st.success("🎉 **Bộ ảnh hiện tại đã đạt chuẩn độc quyền 100%!** Bạn có thể xem kịch bản bên dưới và bấm **'Bắt đầu tạo video'** ngay.")
+                else:
+                    st.info("💡 **Bí kíp chống 0 view TikTok:** 3 ảnh vừa lấy từ Shopee rất dễ bị AI TikTok quét mã trùng lặp. Bạn hãy mở **Google Flow (ImageFX)** tạo lại 3 ảnh siêu đẹp theo hướng dẫn bên dưới, hoặc bấm nút **'Tự động làm mới ảnh'** nhé!")
+
+                tab_step2_flow, tab_step2_quick = st.tabs([
+                    "🪄 Cách 1: Tạo 3 Ảnh Bằng Google Flow / Midjourney (Khuyên dùng - Ảnh siêu đẹp)",
+                    "⚡ Cách 2: Tự Động Làm Mới & Đổi Mã 3 Ảnh Shopee Ngay (1 Click)"
+                ])
+
+                with tab_step2_flow:
+                    col_p_left, col_p_right = st.columns([1.5, 1.1])
+                    with col_p_left:
+                        st.markdown("**1️⃣ Copy 3 Prompt Tiếng Anh Chuẩn Studio Dán Vào Google Flow:**")
+                        col_gf_link1, col_gf_link2 = st.columns(2)
+                        with col_gf_link1:
+                            st.markdown("<a href='https://aitestkitchen.withgoogle.com/tools/image-fx' target='_blank' style='display: block; text-align: center; background: #1a73e8; color: white; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.85rem;'>👉 Mở Google ImageFX / Flow ↗</a>", unsafe_allow_html=True)
+                        with col_gf_link2:
+                            st.markdown("<a href='https://www.canva.com/' target='_blank' style='display: block; text-align: center; background: #7c3aed; color: white; padding: 6px 12px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.85rem;'>👉 Mở Canva AI ↗</a>", unsafe_allow_html=True)
+                        
+                        gf_p_list = st.session_state.get("google_flow_prompts", [])
+                        if not gf_p_list:
+                            curr_n = st.session_state.get("input_prod_name", "").strip()
+                            f_img = st.session_state["pasted_images"][0] if st.session_state["pasted_images"] else None
+                            gf_p_list = generate_google_flow_prompts(curr_n, clean_channel_name, image_input=f_img)
+                            st.session_state["google_flow_prompts"] = gf_p_list
+
+                        for p_i, p_item in enumerate(gf_p_list):
+                            st.markdown(f"**{p_item.get('scene', f'Cảnh {p_i+1}')}** — *{p_item.get('desc', '')}*")
+                            st.code(p_item.get("prompt", ""), language="text")
+
+                    with col_p_right:
+                        st.markdown("**2️⃣ Nạp 3 Ảnh Mới Tạo Từ Flow AI Vào Đây:**")
+                        st.caption("*(Ảnh mới sẽ tự động thay thế ảnh Shopee cũ và chuyển thẳng sang Muse.ai để làm video)*")
+
+                        paste_flow_key = f"clipboard_paste_flow_ai_step2_{st.session_state.get('paste_counter', 0)}"
+                        paste_flow_btn = paste_image_button(
+                            label="📋 BẤM VÀO ĐÂY ĐỂ DÁN ẢNH TỪ FLOW AI (Ctrl + V)",
+                            text_color="#ffffff",
+                            background_color="#10b981",
+                            hover_background_color="#059669",
+                            key=paste_flow_key,
+                            errors="ignore"
+                        )
+                        if paste_flow_btn.image_data is not None:
+                            f_h = get_image_hash(paste_flow_btn.image_data)
+                            if f_h not in st.session_state["pasted_hashes"]:
+                                if not st.session_state.get("is_images_uniquified"):
+                                    st.session_state["pasted_images"] = [paste_flow_btn.image_data]
+                                    st.session_state["pasted_hashes"] = {f_h}
+                                else:
+                                    st.session_state["pasted_images"].append(paste_flow_btn.image_data)
+                                    st.session_state["pasted_hashes"].add(f_h)
+                                st.session_state["is_images_uniquified"] = True
+                                st.toast(f"✅ Đã nhận ảnh độc quyền từ Flow AI ({len(st.session_state['pasted_images'])} ảnh)!", icon="🎉")
+                                st.rerun()
+
+                        uploaded_flow = st.file_uploader(
+                            "📁 Hoặc kéo thả 3 ảnh Flow AI vào đây:",
+                            type=["png", "jpg", "jpeg", "webp"],
+                            accept_multiple_files=True,
+                            key="uploader_flow_ai_step2"
+                        )
+                        if uploaded_flow:
+                            new_ai_imgs = []
+                            new_ai_hashes = set()
+                            for f_f in uploaded_flow:
+                                try:
+                                    loaded_i = Image.open(f_f)
+                                    h_val = get_image_hash(loaded_i)
+                                    new_ai_imgs.append(loaded_i)
+                                    new_ai_hashes.add(h_val)
+                                except Exception:
+                                    pass
+                            if new_ai_imgs:
+                                st.session_state["pasted_images"] = new_ai_imgs
+                                st.session_state["pasted_hashes"] = new_ai_hashes
+                                st.session_state["is_images_uniquified"] = True
+                                st.toast(f"🎉 Đã nạp thành công {len(new_ai_imgs)} ảnh Flow AI độc quyền!", icon="🛡️")
+                                st.rerun()
+
+                        if st.session_state.get("pasted_images"):
+                            st.markdown(f"**Ảnh hiện có trong studio ({len(st.session_state['pasted_images'])} ảnh):**")
+                            p_cols = st.columns(min(len(st.session_state["pasted_images"]), 4))
+                            for idx_p, img_p in enumerate(st.session_state["pasted_images"]):
+                                with p_cols[idx_p % 4]:
+                                    st.image(img_p, caption=f"Ảnh {idx_p+1}", width='stretch')
+
+                with tab_step2_quick:
+                    st.markdown("**⚡ Không cần mở tool ngoài - Bot tự 'tẩy trắng' & biến đổi 3 ảnh Shopee hiện có:**")
+                    st.caption("Bot sẽ tự động cắt 5% viền ngoài (xóa logo shop, khung Shopee), tăng độ nét, nâng tone màu ấm điện ảnh và mã hóa lại toàn bộ điểm ảnh để sinh mã Hash mới 100%!")
+                    
+                    col_q_st, col_q_do = st.columns([1.2, 1.4])
+                    with col_q_st:
+                        fast_style = st.selectbox(
+                            "Tông màu làm mới:",
+                            ["🌟 Ấm Áp Điện Ảnh (Cinematic Warm)", "💎 Sáng Trong Trẻo (Studio Clean)", "🔥 Đậm Nét (High Contrast)"],
+                            index=0,
+                            key="select_fast_style_step2"
+                        )
+                        f_style_key = "cinematic_warm" if "Ấm Áp" in fast_style else ("studio_clean" if "Sáng Trong" in fast_style else "high_contrast")
+                    with col_q_do:
+                        st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+                        if st.button("⚡ Biến Đổi & Đổi Mã 3 Ảnh Shopee Ngay", key="btn_fast_uniquify_step2", type="primary", use_container_width=True):
+                            with st.spinner("🔄 Đang xử lý làm mới ảnh..."):
+                                new_enh = []
+                                new_enh_h = set()
+                                for p_item_img in st.session_state["pasted_images"]:
+                                    enh = enhance_and_uniquify_image(p_item_img, style=f_style_key)
+                                    new_enh.append(enh)
+                                    new_enh_h.add(get_image_hash(enh))
+                                st.session_state["pasted_images"] = new_enh
+                                st.session_state["pasted_hashes"] = new_enh_h
+                                st.session_state["is_images_uniquified"] = True
+                                st.session_state["paste_counter"] = st.session_state.get("paste_counter", 0) + 1
+                            st.toast("🎉 Đã biến đổi và đổi mã 3 ảnh thành công! Đạt chuẩn độc quyền!", icon="🛡️")
+                            st.rerun()
 
         with st.container(border=True):
             col_channel_label, col_top_reset = st.columns([2.0, 0.8])
@@ -848,99 +983,6 @@ with tab_single:
                 accept_multiple_files=True,
                 key="uploader_product_images"
             )
-
-        # =========================================================================
-        # MỤC MỚI: AI NÂNG CẤP & BIẾN ĐỔI ẢNH ĐỘC QUYỀN (CHỐNG 0 VIEW TIKTOK / REELS)
-        # =========================================================================
-        with st.container(border=True):
-            st.markdown("#### ✨ Nâng Cấp Ảnh Độc Quyền Bằng AI (Chống 0 View TikTok / Reels)")
-            
-            if st.session_state.get("is_images_uniquified"):
-                st.success("🛡️ **ĐÃ BẢO VỆ ẢNH ĐỘC QUYỀN:** Bộ ảnh đã được xóa sạch watermark/logo, cắt góc xén, nâng màu điện ảnh và đổi mã nhận diện (MD5) mới 100%! Thuật toán TikTok/Facebook sẽ nhận diện là ảnh gốc mới toanh.")
-            else:
-                st.info("💡 **Bí quyết cắn view TikTok/Facebook Reels:** Ảnh tải trực tiếp từ Shopee thường bị AI quét mã trùng lặp với hàng ngàn video khác nên dễ bị 0 view. Dưới đây là 2 cách giúp bạn sở hữu bộ ảnh độc quyền 100%:")
-
-            tab_ai_gf, tab_ai_local = st.tabs([
-                "🎨 Cách 1: Soạn Prompt Tạo Ảnh Bằng Google Flow / Midjourney",
-                "⚡ Cách 2: Tự Động Biến Đổi & Đổi Mã 3 Ảnh Shopee Ngay"
-            ])
-
-            with tab_ai_gf:
-                st.markdown("**1️⃣ Dùng AI tạo lại 3 ảnh sản phẩm giống y hệt nhưng đẹp & sang xịn hơn:**")
-                st.caption("AI Gemini sẽ quan sát sản phẩm và viết 3 câu Prompt chuẩn studio (Cận cảnh Hero Shot, Đang dùng Action Shot, Thành quả sạch đẹp Result Shot) để bạn dán vào Google Flow / ImageFX / Midjourney / Canva.")
-
-                col_gf_btn, col_gf_open = st.columns([1.5, 1.2])
-                with col_gf_btn:
-                    if st.button("🪄 AI Soạn 3 Prompt Chuẩn Studio Cho Google Flow", key="btn_gen_google_flow_prompts", use_container_width=True):
-                        curr_name = st.session_state.get("input_prod_name", "").strip() or prod_name.strip()
-                        if curr_name:
-                            first_img = st.session_state["pasted_images"][0] if st.session_state.get("pasted_images") else None
-                            with st.spinner("🧠 AI đang phân tích chi tiết sản phẩm và soạn 3 prompt điện ảnh..."):
-                                gf_res = generate_google_flow_prompts(curr_name, clean_channel_name, image_input=first_img)
-                            st.session_state["google_flow_prompts"] = gf_res
-                            st.toast("✨ Đã soạn xong 3 prompt chuyên nghiệp cho Google Flow / Midjourney!", icon="🎨")
-                            st.rerun()
-                        else:
-                            st.warning("⚠️ Vui lòng nhập tên sản phẩm ở trên trước nhé!")
-
-                with col_gf_open:
-                    st.markdown(
-                        "<div style='padding-top: 4px;'>"
-                        "<a href='https://aitestkitchen.withgoogle.com/tools/image-fx' target='_blank' style='text-decoration: none; font-size: 0.9rem; font-weight: bold; color: #1a73e8;'>👉 Mở Google ImageFX / Flow ↗</a><br>"
-                        "<a href='https://www.canva.com/' target='_blank' style='text-decoration: none; font-size: 0.85rem; color: #7c3aed;'>👉 Mở Canva AI ↗</a>"
-                        "</div>",
-                        unsafe_allow_html=True
-                    )
-
-                gf_prompts = st.session_state.get("google_flow_prompts", [])
-                if gf_prompts:
-                    st.markdown("---")
-                    st.markdown("📋 **3 Câu Prompt Độc Quyền (Bấm vào biểu tượng góc phải để copy nhanh):**")
-                    for p_i, p_item in enumerate(gf_prompts):
-                        st.markdown(f"**{p_item.get('scene', f'Cảnh {p_i+1}')}** — *{p_item.get('desc', '')}*")
-                        st.code(p_item.get("prompt", ""), language="text")
-
-                    st.info("💡 **Hướng dẫn:** Copy từng prompt ở trên dán vào Google Flow hoặc Midjourney để tải 3 ảnh về máy, sau đó chỉ cần bấm nút **'📋 BẤM ĐỂ DÁN ẢNH'** ở trên là xong!")
-
-            with tab_ai_local:
-                st.markdown("**2️⃣ Tự động 'tẩy trắng' & biến đổi 3 ảnh Shopee hiện có (1 Click xong ngay):**")
-                st.caption("Nếu bạn không muốn tự tạo ảnh bên ngoài, bot sẽ tự động cắt 5% viền ngoài (xóa sạch logo shop, khung voucher Shopee), nâng tone màu điện ảnh, làm nét vật thể và mã hóa lại toàn bộ điểm ảnh để sinh mã Hash mới 100%!")
-
-                col_style_sel, col_act_btn = st.columns([1.2, 1.4])
-                with col_style_sel:
-                    chosen_enh_style = st.selectbox(
-                        "Phong cách làm mới:",
-                        [
-                            "🌟 Ấm Áp Điện Ảnh (Cinematic Warm - Khuyên dùng)",
-                            "💎 Sáng Trong Trẻo (Studio Clean - Mỹ phẩm / Thời trang)",
-                            "🔥 Đậm Nét Tương Phản (High Contrast)"
-                        ],
-                        index=0,
-                        key="select_enh_style"
-                    )
-                    style_key = "cinematic_warm" if "Ấm Áp" in chosen_enh_style else ("studio_clean" if "Sáng Trong" in chosen_enh_style else "high_contrast")
-
-                with col_act_btn:
-                    st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-                    if st.button("⚡ Biến Đổi & Đổi Mã 3 Ảnh Ngay", key="btn_apply_enh_images", type="primary", use_container_width=True):
-                        if not st.session_state.get("pasted_images"):
-                            st.warning("⚠️ Chưa có ảnh nào trong danh sách! Bạn hãy dán link Shopee lấy 3 ảnh hoặc tải ảnh lên trước nhé.")
-                        else:
-                            with st.spinner("🔄 Đang xử lý cắt viền, xóa watermark và nâng cấp màu sắc điện ảnh..."):
-                                new_enhanced_imgs = []
-                                new_hashes = set()
-                                for orig_p in st.session_state["pasted_images"]:
-                                    enh_p = enhance_and_uniquify_image(orig_p, style=style_key)
-                                    new_enhanced_imgs.append(enh_p)
-                                    new_hashes.add(get_image_hash(enh_p))
-                                
-                                st.session_state["pasted_images"] = new_enhanced_imgs
-                                st.session_state["pasted_hashes"] = new_hashes
-                                st.session_state["is_images_uniquified"] = True
-                                st.session_state["paste_counter"] = st.session_state.get("paste_counter", 0) + 1
-                            
-                            st.toast("🎉 Đã biến đổi và đổi mã ảnh thành công! Bộ ảnh đạt chuẩn độc quyền mới 100%!", icon="🛡️")
-                            st.rerun()
 
         st.markdown("##### 🚀 Chọn Công Nghệ Tạo Video:")
         muse_ready = is_muse_logged_in()
