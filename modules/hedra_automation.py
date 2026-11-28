@@ -4,13 +4,21 @@ import time
 import re
 import requests
 from datetime import datetime
-from playwright.sync_api import sync_playwright
+
+try:
+    from playwright.sync_api import sync_playwright
+    PLAYWRIGHT_AVAILABLE = True
+except (ImportError, ModuleNotFoundError):
+    sync_playwright = None
+    PLAYWRIGHT_AVAILABLE = False
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import DIRS
 
 def is_hedra_logged_in() -> bool:
     """Kiểm tra xem thư mục profile của Hedra đã tồn tại và có dữ liệu đăng nhập hay chưa"""
+    if not PLAYWRIGHT_AVAILABLE:
+        return False
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "hedra_profile")
     if os.path.exists(profile_dir) and len(os.listdir(profile_dir)) > 3:

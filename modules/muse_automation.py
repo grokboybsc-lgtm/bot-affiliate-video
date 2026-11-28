@@ -4,13 +4,21 @@ import time
 import base64
 import subprocess
 from datetime import datetime
-from playwright.sync_api import sync_playwright
+
+try:
+    from playwright.sync_api import sync_playwright
+    PLAYWRIGHT_AVAILABLE = True
+except (ImportError, ModuleNotFoundError):
+    sync_playwright = None
+    PLAYWRIGHT_AVAILABLE = False
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import DIRS
 
 def is_muse_logged_in() -> bool:
     """Kiểm tra xem thư mục profile của Muse đã tồn tại hay chưa"""
+    if not PLAYWRIGHT_AVAILABLE:
+        return False
     profile_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "muse_profile"))
     if os.path.exists(profile_dir) and len(os.listdir(profile_dir)) > 3:
         return True
@@ -36,6 +44,9 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
     4. Chờ Muse.ai khởi tạo và render xong video MỚI NHẤT (chống tải nhầm video cũ).
     5. Mở video vừa tạo trong thư viện và trích xuất file MP4 gốc chất lượng cao về máy.
     """
+    if not PLAYWRIGHT_AVAILABLE or sync_playwright is None:
+        raise RuntimeError("Tính năng mở trình duyệt tự động Muse.ai chỉ hoạt động trên máy tính cá nhân. Khi dùng trên Cloud / điện thoại, bạn hãy dán link video trực tiếp hoặc chọn chế độ Slide ảnh tĩnh nhé!")
+
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "muse_profile")
     chrome_exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
