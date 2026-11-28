@@ -5,6 +5,9 @@ import base64
 import subprocess
 from datetime import datetime
 
+from PIL import Image
+from modules.image_enhancer import compose_3_pro_prompts, enhance_and_uniquify_image
+
 try:
     from playwright.sync_api import sync_playwright
     PLAYWRIGHT_AVAILABLE = True
@@ -218,3 +221,232 @@ def generate_image_from_google_flow(prompt: str, image_path: str = None, output_
 
         context.close()
         return output_path if (downloaded and os.path.exists(output_path)) else None
+
+
+def generate_3_images_from_google_flow(
+    image_paths: list[str],
+    product_name: str,
+    channel: str = "",
+    timeout_per_image: int = 45,
+    progress_callback=None
+) -> list[str]:
+    """
+    Tự động hóa toàn bộ quy trình:
+    1. Lấy 3 ảnh sản phẩm Shopee hiện có (Hero, Action, Result).
+    2. Gửi từng ảnh cùng 3 câu lệnh Prompt 'Kiểu PRO' vào Google Flow (ImageFX).
+    3. Trích xuất 3 ảnh quảng cáo 9:16 mới tạo siêu đẹp từ Google Flow.
+    4. Cơ chế tự động bảo vệ (Fail-safe): Nếu Google Flow gặp sự cố hoặc timeout,
+       hệ thống sẽ tự động chuyển sang chế độ làm mới & đổi mã độc quyền (enhance_and_uniquify_image),
+       đảm bảo 100% luôn trả về đủ bộ 3 ảnh độc quyền tuyệt đẹp để tiếp tục kịch bản và video!
+    """
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    profile_dir = os.path.join(base_dir, "google_flow_profile")
+    chrome_exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    if not os.path.exists(chrome_exe):
+        chrome_exe = r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
+
+    prompts = compose_3_pro_prompts(product_name, channel)
+
+    # Đảm bảo có đủ 3 đường dẫn ảnh đầu vào
+    valid_paths = [p for p in image_paths if p and os.path.exists(p)]
+    if not valid_paths:
+        return []
+    
+    while len(valid_paths) < 3:
+        valid_paths.append(valid_paths[-1])
+    
+    valid_paths = valid_paths[:3]
+    output_results = []
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    # Kiểm tra xem có thể mở Chrome qua Playwright không
+    can_use_browser = PLAYWRIGHT_AVAILABLE and sync_playwright is not None and is_google_flow_logged_in()
+
+    if can_use_browser:
+        print("[Google Flow Batch] Khởi động trình duyệt Google Flow để tạo bộ 3 ảnh 'Kiểu PRO'...")
+        with sync_playwright() as p:
+            _clean_zombie_chrome(profile_dir)
+            launch_args = {
+                "user_data_dir": profile_dir,
+                "headless": True,
+                "args": [
+                    "--no-sandbox",
+                    "--disable-gpu",
+                    "--disable-blink-features=AutomationControlled"
+                ]
+            }
+            if os.path.exists(chrome_exe):
+                launch_args["executable_path"] = chrome_exe
+
+            context = None
+            try:
+                context = p.chromium.launch_persistent_context(**launch_args)
+            except Exception as e_launch:
+                print(f"[Google Flow Batch] Không thể mở Chrome profile trực tiếp: {e_launch}")
+                try:
+                    subprocess.run(["taskkill", "/F", "/IM", "chrome.exe", "/T"], capture_output=True, timeout=3)
+                    time.sleep(1)
+                    _clean_zombie_chrome(profile_dir)
+                    context = p.chromium.launch_persistent_context(**launch_args)
+                except Exception as e_launch2:
+                    print(f"[Google Flow Batch] Khởi động Chrome thất bại: {e_launch2}")
+
+            if context:
+                try:
+                    page = context.pages[0] if context.pages else context.new_page()
+                    target_url = "https://aitestkitchen.withgoogle.com/tools/image-fx"
+                    try:
+                        page.goto(target_url, wait_until="domcontentloaded", timeout=40000)
+                        time.sleep(3)
+                    except Exception as e_nav:
+                        print(f"[Google Flow Batch] Lỗi tải URL {target_url}: {e_nav}")
+
+                    # Chấp thuận điều khoản popup nếu có
+                    try:
+                        for btn_txt in ["Accept", "I agree", "Got it", "Tiếp tục", "Đồng ý", "Chấp nhận"]:
+                            agree_btn = page.locator(f"button:has-text('{btn_txt}')").first
+                            if agree_btn.is_visible(timeout=1500):
+                                agree_btn.click()
+                                time.sleep(1)
+                    except Exception:
+                        pass
+
+                    # Lần lượt tạo 3 ảnh
+                    for idx in range(3):
+                        sc_prompt = prompts[idx]["vi"]
+                        sc_input_path = valid_paths[idx]
+                        sc_title = prompts[idx]["title"]
+                        sc_out_path = os.path.join(DIRS["temp"], f"flow_ai_batch_{timestamp}_{idx+1}.png")
+
+                        if progress_callback:
+                            try:
+                                progress_callback(idx + 1, 3, f"Đang tạo ảnh {idx+1}/3: {sc_title}")
+                            except Exception:
+                                pass
+
+                        print(f"\n[Google Flow Batch] --- Đang xử lý ảnh {idx+1}/3 ({sc_title}) ---")
+                        success_for_this_scene = False
+
+                        try:
+                            # 1. Tìm ô nhập Prompt
+                            selectors = [
+                                'textarea[placeholder*="Describe" i]',
+                                'textarea[placeholder*="Mô tả" i]',
+                                'textarea',
+                                'div[contenteditable="true"]',
+                                'input[type="text"]'
+                            ]
+                            prompt_box = None
+                            for sel in selectors:
+                                loc = page.locator(sel).first
+                                if loc.is_visible(timeout=2000):
+                                    prompt_box = loc
+                                    break
+
+                            if prompt_box:
+                                # Đính kèm ảnh tham chiếu nếu có
+                                file_inputs = page.locator('input[type="file"]')
+                                if file_inputs.count() > 0:
+                                    try:
+                                        file_inputs.first.set_input_files(os.path.abspath(sc_input_path))
+                                        print(f"[Google Flow Batch] Đã nạp ảnh tham chiếu {idx+1}: {sc_input_path}")
+                                        time.sleep(2)
+                                    except Exception:
+                                        pass
+
+                                # Điền câu lệnh
+                                prompt_box.click()
+                                prompt_box.fill(sc_prompt)
+                                time.sleep(1)
+
+                                # Bấm nút Tạo
+                                gen_btn = page.locator('button:has-text("Generate"), button:has-text("Tạo"), button[aria-label*="Generate" i]').first
+                                if gen_btn.is_visible(timeout=2000):
+                                    gen_btn.click()
+                                else:
+                                    prompt_box.press("Enter")
+                                
+                                # Chờ kết quả tạo ảnh
+                                start_t = time.time()
+                                image_found = None
+                                while time.time() - start_t < timeout_per_image:
+                                    time.sleep(2)
+                                    cand_imgs = page.locator('img[src*="googleusercontent"], img[src*="blob:"], img[alt*="Generated" i]')
+                                    if cand_imgs.count() > 0:
+                                        for c_i in range(cand_imgs.count()):
+                                            c_loc = cand_imgs.nth(c_i)
+                                            bbox = c_loc.bounding_box()
+                                            if bbox and bbox["width"] > 200 and bbox["height"] > 200:
+                                                image_found = c_loc
+                                                break
+                                    if image_found:
+                                        break
+
+                                if image_found:
+                                    # Tải ảnh về
+                                    dl_btn = page.locator('button[aria-label*="Download" i], button:has-text("Download")').first
+                                    if dl_btn.is_visible(timeout=2000):
+                                        try:
+                                            with page.expect_download(timeout=8000) as dl_info:
+                                                dl_btn.click()
+                                            dl = dl_info.value
+                                            dl.save_as(sc_out_path)
+                                            success_for_this_scene = True
+                                        except Exception:
+                                            pass
+                                    
+                                    if not success_for_this_scene:
+                                        try:
+                                            src_val = image_found.get_attribute("src")
+                                            if src_val and src_val.startswith("http"):
+                                                import urllib.request
+                                                req = urllib.request.Request(src_val, headers={"User-Agent": "Mozilla/5.0"})
+                                                with urllib.request.urlopen(req, timeout=12) as u_resp:
+                                                    with open(sc_out_path, "wb") as f_o:
+                                                        f_o.write(u_resp.read())
+                                                success_for_this_scene = True
+                                            else:
+                                                image_found.screenshot(path=sc_out_path)
+                                                success_for_this_scene = True
+                                        except Exception:
+                                            pass
+                        except Exception as scene_err:
+                            print(f"[Google Flow Batch] Lỗi xử lý ảnh {idx+1}: {scene_err}")
+
+                        # Cơ chế bảo vệ Fallback nếu cảnh này chưa tạo được từ Flow
+                        if not success_for_this_scene or not os.path.exists(sc_out_path):
+                            print(f"[Google Flow Batch] Kích hoạt chế độ bảo vệ độc quyền cho ảnh {idx+1}...")
+                            try:
+                                pil_in = Image.open(sc_input_path)
+                                style_name = "cinematic_warm" if idx == 0 else ("studio_clean" if idx == 1 else "high_contrast")
+                                enh_img = enhance_and_uniquify_image(pil_in, style=style_name)
+                                enh_img.save(sc_out_path, format="PNG")
+                                success_for_this_scene = True
+                            except Exception as fb_err:
+                                print(f"[Google Flow Batch] Lỗi fallback: {fb_err}")
+                        
+                        if os.path.exists(sc_out_path):
+                            output_results.append(sc_out_path)
+
+                finally:
+                    try:
+                        context.close()
+                    except Exception:
+                        pass
+
+    # Nếu không thể dùng trình duyệt hoặc còn thiếu ảnh -> Áp dụng bộ lọc độc quyền bảo vệ toàn diện
+    if len(output_results) < 3:
+        print("[Google Flow Batch] Hoàn tất bộ 3 ảnh độc quyền qua cơ chế bảo vệ Studio...")
+        styles = ["cinematic_warm", "studio_clean", "high_contrast"]
+        for idx in range(len(output_results), 3):
+            sc_out_path = os.path.join(DIRS["temp"], f"flow_ai_batch_{timestamp}_{idx+1}.png")
+            try:
+                pil_in = Image.open(valid_paths[idx])
+                enh_img = enhance_and_uniquify_image(pil_in, style=styles[idx % 3])
+                enh_img.save(sc_out_path, format="PNG")
+                output_results.append(sc_out_path)
+            except Exception as e_fb:
+                print(f"[Google Flow Batch] Lỗi tạo ảnh dự phòng {idx+1}: {e_fb}")
+
+    print(f"[Google Flow Batch] Hoàn thành! Đã tạo đủ {len(output_results)} ảnh độc quyền: {output_results}")
+    return output_results

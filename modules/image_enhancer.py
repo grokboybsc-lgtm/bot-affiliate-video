@@ -252,3 +252,105 @@ CRITICAL REQUIREMENTS:
         "env_vi": env_vi,
         "env_en": env_en
     }
+
+
+def compose_3_pro_prompts(product_name: str, channel: str = "") -> list[dict]:
+    """
+    Sinh trọn bộ 3 câu lệnh 'Kiểu PRO' tương ứng với 3 ảnh Shopee:
+    - Ảnh 1: Hero Macro Shot (Cận cảnh sang trọng 9:16)
+    - Ảnh 2: Action / Function Context (Bối cảnh công năng sinh động 9:16)
+    - Ảnh 3: Pristine Result Shot (Thành quả hoàn mỹ sáng bóng 9:16)
+    Cả 3 đều giữ nguyên 100% sản phẩm gốc, xóa sạch logo sàn/watermark, xuất ảnh dọc 9:16 TikTok.
+    """
+    clean_name = product_name.strip() if product_name else "Sản phẩm"
+    clean_ch = channel.strip() if channel else "Đồ gia dụng"
+
+    scenes_def = [
+        {
+            "id": 1,
+            "title": "📸 Cảnh 1: Cận Cảnh Sang Trọng (Hero Shot 9:16)",
+            "desc": "Cận cảnh sản phẩm đứng kiêu hãnh trên bục đá cẩm thạch tối giản hiện đại",
+            "env_vi": "Bục đá cẩm thạch marble sang trọng, phong cách tối giản hiện đại, ánh sáng studio ban mai dịu nhẹ chiếu nghiêng 45 độ, bóng đổ mềm mại tự nhiên, làm nổi bật đường nét tinh tế của sản phẩm.",
+            "env_en": "Luxury marble pedestal podium, modern minimalist aesthetic, soft studio morning daylight angled at 45 degrees, gentle contact shadows, highlighting every fine detail and texture of the product."
+        },
+        {
+            "id": 2,
+            "title": "⚡ Cảnh 2: Bối Cảnh Công Năng Thực Tế (Action Context 9:16)",
+            "desc": "Không gian sinh động thể hiện rõ công năng và giá trị thiết thực của sản phẩm",
+            "env_vi": "Không gian nội thất cao cấp chân thực phù hợp với công dụng sản phẩm (gian bếp hiện đại hoặc phòng tắm sang trọng), bối cảnh sống động tự nhiên, không gian có chiều sâu và ấm cúng.",
+            "env_en": "High-end authentic interior setting fitting the product's daily purpose (modern luxury kitchen or stylish living space), vivid realistic context, warm ambient lighting with shallow depth of field."
+        },
+        {
+            "id": 3,
+            "title": "✨ Cảnh 3: Thành Quả Hoàn Mỹ (Result Shot 9:16)",
+            "desc": "Bề mặt sáng bóng sạch tinh tươm phản chiếu ánh sáng sang trọng",
+            "env_vi": "Bề mặt sáng bóng sạch tinh tươm như mới, phản chiếu ánh sáng ấm áp, sản phẩm đứng uy nghiêm ở vị trí trung tâm, toát lên sự đẳng cấp và thành quả vượt trội.",
+            "env_en": "Spotless pristine sparkling clean surface reflecting warm ambient light, product standing proudly centered, magazine-worthy luxury commercial advertisement aesthetic."
+        }
+    ]
+
+    results = []
+    for sc in scenes_def:
+        p_vi = f"""Hãy sử dụng hình ảnh sản phẩm tôi tải lên làm hình ảnh tham chiếu và TÁI TẠO thành một bức ảnh quảng cáo sản phẩm chuyên nghiệp, chất lượng cao cho: "{clean_name}".
+
+PHÂN CẢNH: {sc['title']}
+
+YÊU CẦU QUAN TRỌNG:
+
+1. GIỮ NGUYÊN SẢN PHẨM:
+- Giữ chính xác hình dáng, cấu tạo, màu sắc, chất liệu và tỷ lệ thực tế của sản phẩm gốc trong ảnh tham chiếu.
+- Không thay đổi thiết kế, không thêm hoặc bớt chi tiết.
+- Không làm sai thương hiệu, kiểu dáng hoặc đặc điểm nhận diện của sản phẩm.
+- Sản phẩm phải là chủ thể chính, rõ nét và chân thực.
+
+2. LOẠI BỎ HOÀN TOÀN:
+- Logo của shop bán hàng.
+- Watermark, tên cửa hàng, số điện thoại.
+- Khung viền, sticker, biểu tượng, icon quảng cáo.
+- Chữ khuyến mãi, giá bán, mã giảm giá.
+- Các chi tiết trang trí không thuộc sản phẩm.
+- Không thêm bất kỳ logo hay watermark mới nào.
+
+3. THIẾT KẾ HÌNH ẢNH MỚI:
+- Tạo bối cảnh chụp ảnh sản phẩm cao cấp: {sc['env_vi']}
+- Ánh sáng studio chuyên nghiệp, đổ bóng tự nhiên.
+- Màu sắc hài hòa, sang trọng, có chiều sâu.
+- Bố cục đẹp mắt, sản phẩm nổi bật ngay từ cái nhìn đầu tiên.
+- Chất lượng hình ảnh photorealistic, sắc nét, chi tiết cao (8K).
+- Tạo cảm giác như ảnh được chụp bởi nhiếp ảnh gia quảng cáo chuyên nghiệp.
+
+4. BỐ CỤC:
+- Chỉ có sản phẩm và bối cảnh phù hợp.
+- Không có người, bàn tay hoặc nhân vật.
+- Không có chữ, tiêu đề, slogan hoặc thông tin bán hàng.
+- Không chia khung, không ghép nhiều ảnh.
+- Không tạo ảnh dạng poster hoặc banner.
+- Sản phẩm nằm ở vị trí trung tâm, chiếm khoảng 70–80% khung hình.
+
+5. ĐẦU RA:
+- Một ảnh duy nhất.
+- Tỷ lệ khung hình dọc 9:16 (chuẩn TikTok, Reels).
+- Độ phân giải cao, sạch sẽ, chân thực, chuyên nghiệp.
+
+Hãy sáng tạo bối cảnh mới phù hợp với công dụng sản phẩm, nhưng tuyệt đối không làm thay đổi bản thân sản phẩm."""
+
+        p_en = f"""Use the uploaded product photo as the strict visual reference and recreate it into a high-end, professional commercial product advertisement photograph for: "{clean_name}".
+
+SCENE: {sc['title']}
+
+CRITICAL REQUIREMENTS:
+1. PRESERVE THE ORIGINAL PRODUCT: Keep exact shape, structure, color, material, labels, and realistic proportions of the original product. Do not alter design or identity.
+2. COMPLETELY REMOVE: Seller/shop logos, watermarks, phone numbers, promo badges, discount stickers, voucher frames, and banner graphics.
+3. NEW PREMIUM ENVIRONMENT: {sc['env_en']} Professional studio lighting with subtle natural contact shadows, photorealistic 8k, shot on 50mm f/1.8 lens.
+4. COMPOSITION: Product centered occupying 70-80% of vertical frame. No humans, no hands, no overlay text, clean single frame.
+5. OUTPUT: Single photorealistic image, vertical 9:16 aspect ratio (TikTok/Reels format). --ar 9:16"""
+
+        results.append({
+            "id": sc["id"],
+            "title": sc["title"],
+            "desc": sc["desc"],
+            "vi": p_vi,
+            "en": p_en
+        })
+
+    return results

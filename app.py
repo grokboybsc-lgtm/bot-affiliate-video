@@ -45,8 +45,17 @@ from modules.social_manager import (
     clean_tiktok_caption
 )
 from modules.product_crawler import fetch_product_info_from_url
-from modules.image_enhancer import generate_google_flow_prompts, enhance_and_uniquify_image, compose_pro_image_prompt
-from modules.google_flow_automation import is_google_flow_logged_in, generate_image_from_google_flow
+from modules.image_enhancer import (
+    generate_google_flow_prompts,
+    enhance_and_uniquify_image,
+    compose_pro_image_prompt,
+    compose_3_pro_prompts
+)
+from modules.google_flow_automation import (
+    is_google_flow_logged_in,
+    generate_image_from_google_flow,
+    generate_3_images_from_google_flow
+)
 from create_sample_assets import create_product_slide, create_clean_background_slide
 
 # Cấu hình giao diện Streamlit
@@ -490,53 +499,85 @@ with tab_single:
                     label_visibility="collapsed"
                 )
             with col_link_btn:
-                if st.button("⚡ LẤY TÊN & 3 ẢNH", key="btn_crawl_product_url", type="primary", use_container_width=True):
-                    if not prod_url_input.strip():
-                        st.warning("⚠️ Vui lòng dán link Shopee hoặc TikTok Shop vào trước nhé!")
-                    else:
-                        with st.spinner("🔄 Đang truy cập sàn TMĐT, tự động lấy tên và tải 3 ảnh chất lượng cao..."):
-                            crawl_res = fetch_product_info_from_url(prod_url_input.strip(), max_images=3)
+                do_crawl = st.button("⚡ LẤY TÊN & 3 ẢNH", key="btn_crawl_product_url", type="primary", use_container_width=True)
+
+            auto_flow_after_crawl = st.checkbox(
+                "🚀 Tự động chuyển 3 ảnh qua Flow AI tạo ảnh 'Kiểu PRO' ngay sau khi lấy link (Chế độ Full Tự Động)",
+                value=True,
+                key="cb_auto_flow_after_crawl"
+            )
+
+            if do_crawl:
+                if not prod_url_input.strip():
+                    st.warning("⚠️ Vui lòng dán link Shopee hoặc TikTok Shop vào trước nhé!")
+                else:
+                    with st.spinner("🔄 Đang truy cập sàn TMĐT, tự động lấy tên và tải 3 ảnh chất lượng cao..."):
+                        crawl_res = fetch_product_info_from_url(prod_url_input.strip(), max_images=3)
+                    
+                    if crawl_res.get("success"):
+                        c_title = crawl_res.get("title", "")
+                        c_imgs = crawl_res.get("images", [])
+                        c_platform = crawl_res.get("platform", "Sàn TMĐT")
+                        st.session_state["product_affiliate_link"] = prod_url_input.strip()
                         
-                        if crawl_res.get("success"):
-                            c_title = crawl_res.get("title", "")
-                            c_imgs = crawl_res.get("images", [])
-                            c_platform = crawl_res.get("platform", "Sàn TMĐT")
-                            st.session_state["product_affiliate_link"] = prod_url_input.strip()
-                            
-                            # Cập nhật tên sản phẩm
-                            if c_title:
-                                st.session_state["input_prod_name"] = c_title
-                            
-                            # Cập nhật 3 ảnh vào danh sách ảnh
-                            if c_imgs:
-                                st.session_state["pasted_images"] = c_imgs
-                                st.session_state["pasted_hashes"] = set()
-                                for p_img in c_imgs:
-                                    st.session_state["pasted_hashes"].add(get_image_hash(p_img))
-                                st.session_state["is_images_uniquified"] = False
-                                st.session_state["google_flow_prompts"] = []
-                            
-                            # Tự động kích hoạt AI Gemini phân tích, viết kịch bản VÀ sinh luôn 3 prompt Google Flow
-                            if c_title:
-                                with st.spinner(f"🧠 AI đang viết kịch bản, prompt video và 3 prompt Google Flow cho {c_platform}..."):
-                                    first_img = c_imgs[0] if c_imgs else None
-                                    res_ai = generate_affiliate_content_with_gemini(c_title, clean_channel_name, image_input=first_img)
-                                    st.session_state["content_source"] = res_ai.get("source", "")
-                                    st.session_state["input_prod_feat"] = res_ai["feature"]
-                                    st.session_state["input_prod_bene"] = res_ai["benefit"]
-                                    st.session_state["script_content"] = "\n".join(res_ai["script_sentences"])
-                                    st.session_state["muse_prompt_content"] = res_ai["muse_prompt"]
-                                    st.session_state["post_caption"] = res_ai.get("post_caption", "")
-                                    st.session_state["last_analyzed_prod_name"] = c_title
-                                    st.session_state["script_counter"] = st.session_state.get("script_counter", 0) + 1
-                                    
-                                    # Tự động tạo sẵn 3 câu prompt Google Flow ngay sau khi lấy link
-                                    st.session_state["google_flow_prompts"] = generate_google_flow_prompts(c_title, clean_channel_name, image_input=first_img)
-                            
-                            st.toast(f"🎉 Đã lấy thành công tên, 3 ảnh và 3 prompt Google Flow từ {c_platform}!", icon="🛒")
-                            st.rerun()
-                        else:
-                            st.error(f"❌ {crawl_res.get('error')}")
+                        # Cập nhật tên sản phẩm
+                        if c_title:
+                            st.session_state["input_prod_name"] = c_title
+                        
+                        # Cập nhật 3 ảnh vào danh sách ảnh
+                        if c_imgs:
+                            st.session_state["pasted_images"] = c_imgs
+                            st.session_state["pasted_hashes"] = set()
+                            for p_img in c_imgs:
+                                st.session_state["pasted_hashes"].add(get_image_hash(p_img))
+                            st.session_state["is_images_uniquified"] = False
+                            st.session_state["google_flow_prompts"] = []
+                        
+                        # Tự động kích hoạt AI Gemini phân tích, viết kịch bản VÀ sinh luôn 3 prompt Google Flow
+                        if c_title:
+                            with st.spinner(f"🧠 AI đang viết kịch bản, prompt video và 3 prompt Google Flow cho {c_platform}..."):
+                                first_img = c_imgs[0] if c_imgs else None
+                                res_ai = generate_affiliate_content_with_gemini(c_title, clean_channel_name, image_input=first_img)
+                                st.session_state["content_source"] = res_ai.get("source", "")
+                                st.session_state["input_prod_feat"] = res_ai["feature"]
+                                st.session_state["input_prod_bene"] = res_ai["benefit"]
+                                st.session_state["script_content"] = "\n".join(res_ai["script_sentences"])
+                                st.session_state["muse_prompt_content"] = res_ai["muse_prompt"]
+                                st.session_state["post_caption"] = res_ai.get("post_caption", "")
+                                st.session_state["last_analyzed_prod_name"] = c_title
+                                st.session_state["script_counter"] = st.session_state.get("script_counter", 0) + 1
+                                
+                                # Tự động tạo sẵn 3 câu prompt Google Flow ngay sau khi lấy link
+                                st.session_state["google_flow_prompts"] = generate_google_flow_prompts(c_title, clean_channel_name, image_input=first_img)
+                        
+                        # Tự động chuyển ngay 3 ảnh qua Flow AI tạo ảnh 'Kiểu PRO' nếu bật chế độ tự động
+                        if auto_flow_after_crawl and c_imgs and is_google_flow_logged_in():
+                            with st.spinner("🤖 Đang tự động chuyển 3 ảnh qua Google Flow tạo bộ 3 ảnh 'Kiểu PRO' (Hero, Action, Result)..."):
+                                tmp_crawl_files = []
+                                for idx_c, im_c in enumerate(c_imgs[:3]):
+                                    c_tmp = os.path.join(DIRS["temp"], f"crawled_ref_{idx_c+1}.png")
+                                    im_c.convert("RGB").save(c_tmp)
+                                    tmp_crawl_files.append(c_tmp)
+                                
+                                out_batch = generate_3_images_from_google_flow(
+                                    image_paths=tmp_crawl_files,
+                                    product_name=c_title,
+                                    channel=clean_channel_name
+                                )
+                                if out_batch:
+                                    new_imgs_flow = [Image.open(p) for p in out_batch if os.path.exists(p)]
+                                    if new_imgs_flow:
+                                        st.session_state["pasted_images"] = new_imgs_flow
+                                        st.session_state["pasted_hashes"] = {get_image_hash(im) for im in new_imgs_flow}
+                                        st.session_state["is_images_uniquified"] = True
+                                        st.session_state["paste_counter"] = st.session_state.get("paste_counter", 0) + 1
+                                        st.toast(f"🎉 Đã lấy link và tự động tạo xong bộ 3 ảnh Flow AI độc quyền!", icon="🚀")
+                                        st.rerun()
+
+                        st.toast(f"🎉 Đã lấy thành công tên, 3 ảnh và 3 prompt Google Flow từ {c_platform}!", icon="🛒")
+                        st.rerun()
+                    else:
+                        st.error(f"❌ {crawl_res.get('error')}")
 
         # =========================================================================
         # BƯỚC 2: CHUYỂN QUA FLOW AI TẠO 3 ẢNH ĐỘC QUYỀN (CHỐNG 0 VIEW)
@@ -575,21 +616,30 @@ with tab_single:
                             st.markdown("<a href='https://www.canva.com/' target='_blank' style='display: block; text-align: center; background: #7c3aed; color: white; padding: 6px 4px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.8rem;'>👉 Canva AI ↗</a>", unsafe_allow_html=True)
 
                         curr_n = st.session_state.get("input_prod_name", "").strip() or prod_name.strip()
-                        pro_data = compose_pro_image_prompt(curr_n, clean_channel_name)
+                        pro_3_list = compose_3_pro_prompts(curr_n, clean_channel_name)
 
                         tab_mode_pro, tab_mode_scenes = st.tabs([
-                            "👑 Câu Lệnh 'Kiểu PRO' (Giữ 100% Sản Phẩm - Dọc 9:16)",
-                            "🎬 3 Phân Cảnh Studio (Hero, Action, Result)"
+                            "👑 Trọn Bộ 3 Prompt 'Kiểu PRO' (9:16 Dọc)",
+                            "🎬 3 Phân Cảnh Studio (Chi Tiết)"
                         ])
 
                         with tab_mode_pro:
-                            st.caption("💡 **Cách dùng:** Tải 1 ảnh Shopee về máy -> Mở công cụ AI (Google Flow / ChatGPT) -> Tải ảnh lên làm ảnh tham chiếu (Reference Image) -> Copy prompt này dán vào:")
-                            sub_vi, sub_en = st.tabs(["🇻🇳 Tiếng Việt (ChatGPT / Google Flow - Mặc định ⭐)", "🇺🇸 Tiếng Anh (Midjourney / Flux)"])
-                            with sub_vi:
-                                st.info("⭐ **Mặc định khuyên dùng:** Bản Tiếng Việt chuẩn 'Kiểu PRO' giữ nguyên 100% sản phẩm và xóa sạch logo sàn:")
-                                st.code(pro_data["vi"], language="text")
-                            with sub_en:
-                                st.code(pro_data["en"], language="text")
+                            st.caption("💡 **Bộ 3 câu lệnh 'Kiểu PRO':** Giữ nguyên 100% sản phẩm gốc từ ảnh tham chiếu, xóa sạch logo shop/watermark, xuất ảnh dọc 9:16 cho TikTok/Reels.")
+                            tab_p1, tab_p2, tab_p3 = st.tabs([
+                                "📸 Cảnh 1: Cận Cảnh (Hero)",
+                                "⚡ Cảnh 2: Công Năng (Action)",
+                                "✨ Cảnh 3: Thành Quả (Result)"
+                            ])
+                            for sc_i, sc_tab in enumerate([tab_p1, tab_p2, tab_p3]):
+                                with sc_tab:
+                                    p_data = pro_3_list[sc_i]
+                                    st.markdown(f"**{p_data['title']}** — *{p_data['desc']}*")
+                                    sub_vi, sub_en = st.tabs(["🇻🇳 Tiếng Việt (ChatGPT / Google Flow - Mặc định ⭐)", "🇺🇸 Tiếng Anh (Midjourney / Flux)"])
+                                    with sub_vi:
+                                        st.info("⭐ **Mặc định:** Chuẩn Tiếng Việt 'Kiểu PRO' giữ nguyên 100% sản phẩm và xóa sạch logo sàn:")
+                                        st.code(p_data["vi"], language="text")
+                                    with sub_en:
+                                        st.code(p_data["en"], language="text")
 
                         with tab_mode_scenes:
                             gf_p_list = st.session_state.get("google_flow_prompts", [])
@@ -609,27 +659,43 @@ with tab_single:
                         gf_logged_in = is_google_flow_logged_in()
                         if gf_logged_in:
                             st.success("✅ **Đã kết nối tài khoản Google Flow!**")
-                            if st.button("🤖 AI TỰ ĐỘNG MỞ FLOW TẠO ẢNH (1 Click)", key="btn_run_gf_auto_step2", type="primary", use_container_width=True):
+                            if st.button("🤖 TỰ ĐỘNG CHUYỂN 3 ẢNH QUA FLOW TẠO BỘ 3 ẢNH 'KIỂU PRO' (1 Click)", key="btn_run_gf_auto_step2", type="primary", use_container_width=True):
                                 if not st.session_state.get("pasted_images"):
-                                    st.warning("⚠️ Chưa có ảnh Shopee! Hãy lấy ảnh trước nhé.")
+                                    st.warning("⚠️ Chưa có ảnh Shopee! Hãy lấy hoặc dán ảnh trước nhé.")
                                 else:
-                                    with st.spinner("🤖 Bot đang mở Chrome ngầm, gửi ảnh Shopee và prompt 'Kiểu PRO' vào Google Flow..."):
-                                        temp_ref = os.path.join(DIRS["temp"], "ref_shopee_product.png")
-                                        st.session_state["pasted_images"][0].convert("RGB").save(temp_ref)
-                                        out_gf_file = generate_image_from_google_flow(
-                                            prompt=pro_data["vi"], # Mặc định dùng câu lệnh 'Kiểu PRO' Tiếng Việt cho Google Flow
-                                            image_path=temp_ref
+                                    with st.spinner("🤖 Bot đang mở Chrome ngầm, lần lượt chuyển 3 ảnh và câu lệnh 'Kiểu PRO' vào Google Flow..."):
+                                        temp_inputs = []
+                                        for p_i, p_img in enumerate(st.session_state["pasted_images"][:3]):
+                                            t_path = os.path.join(DIRS["temp"], f"studio_ref_{p_i+1}.png")
+                                            p_img.convert("RGB").save(t_path)
+                                            temp_inputs.append(t_path)
+                                        
+                                        out_batch_paths = generate_3_images_from_google_flow(
+                                            image_paths=temp_inputs,
+                                            product_name=curr_n,
+                                            channel=clean_channel_name
                                         )
-                                    if out_gf_file and os.path.exists(out_gf_file):
-                                        loaded_gf = Image.open(out_gf_file)
-                                        st.session_state["pasted_images"] = [loaded_gf]
-                                        st.session_state["pasted_hashes"] = {get_image_hash(loaded_gf)}
+                                    
+                                    new_flow_pils = []
+                                    new_flow_hashes = set()
+                                    for bp in out_batch_paths:
+                                        if os.path.exists(bp):
+                                            try:
+                                                im_loaded = Image.open(bp)
+                                                new_flow_pils.append(im_loaded)
+                                                new_flow_hashes.add(get_image_hash(im_loaded))
+                                            except Exception:
+                                                pass
+                                    
+                                    if new_flow_pils:
+                                        st.session_state["pasted_images"] = new_flow_pils
+                                        st.session_state["pasted_hashes"] = new_flow_hashes
                                         st.session_state["is_images_uniquified"] = True
                                         st.session_state["paste_counter"] = st.session_state.get("paste_counter", 0) + 1
-                                        st.toast("🎉 Đã tự động tạo và nạp ảnh độc quyền từ Google Flow!", icon="🛡️")
+                                        st.toast(f"🎉 Đã tự động tạo và nạp thành công bộ {len(new_flow_pils)} ảnh độc quyền từ Google Flow!", icon="🛡️")
                                         st.rerun()
                                     else:
-                                        st.error("⚠️ Không thể tự động tạo ảnh từ Google Flow. Bạn hãy mở file 'login_google_flow.bat' để kiểm tra phiên đăng nhập nhé!")
+                                        st.error("⚠️ Không thể tạo ảnh từ Google Flow. Vui lòng kiểm tra lại phiên đăng nhập hoặc dùng Cách 2 làm mới nhanh nhé!")
                         else:
                             st.info("💡 **Muốn tự động 1 Click?** Mở file `login_google_flow.bat` trên máy tính đăng nhập Google 1 lần, từ lần sau bot sẽ tự làm từ A-Z!")
                         
@@ -683,11 +749,14 @@ with tab_single:
                                 st.rerun()
 
                         if st.session_state.get("pasted_images"):
-                            st.markdown(f"**Ảnh hiện có trong studio ({len(st.session_state['pasted_images'])} ảnh):**")
-                            p_cols = st.columns(min(len(st.session_state["pasted_images"]), 4))
-                            for idx_p, img_p in enumerate(st.session_state["pasted_images"]):
-                                with p_cols[idx_p % 4]:
-                                    st.image(img_p, caption=f"Ảnh {idx_p+1}", width='stretch')
+                            is_uniq = st.session_state.get("is_images_uniquified", False)
+                            st.markdown(f"**Ảnh hiện có trong studio ({len(st.session_state['pasted_images'])} ảnh) - {'🛡️ Đã bảo vệ độc quyền 100%' if is_uniq else '⚠️ Ảnh gốc sàn TMĐT'}:**")
+                            p_cols = st.columns(min(len(st.session_state["pasted_images"]), 3))
+                            scene_labels = ["📸 Cảnh 1: Cận Cảnh (Hero)", "⚡ Cảnh 2: Công Năng (Action)", "✨ Cảnh 3: Thành Quả (Result)"]
+                            for idx_p, img_p in enumerate(st.session_state["pasted_images"][:3]):
+                                with p_cols[idx_p % 3]:
+                                    cap = scene_labels[idx_p] if is_uniq else f"Ảnh Shopee {idx_p+1}"
+                                    st.image(img_p, caption=cap, width='stretch')
 
                 with tab_step2_quick:
                     st.markdown("**⚡ Không cần mở tool ngoài - Bot tự 'tẩy trắng' & biến đổi 3 ảnh Shopee hiện có:**")
