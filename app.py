@@ -184,7 +184,16 @@ with st.sidebar:
             fb_cfg = soc_cfg.get("facebook_config", {})
             current_fb_tok = fb_cfg.get("user_token", "")
             
-            # Ô nhập mã Access Token (hiển thị rõ ràng, dễ xóa và dán mới)
+            # --- CÁCH 1: KẾT NỐI NHANH BẰNG TOKEN (KHUYÊN DÙNG, DỄ NHẤT) ---
+            st.markdown("#### ⚡ Cách 1: Kết Nối Trực Tiếp (Đơn Giản Nhất — 30 Giây)")
+            st.markdown(
+                """
+                1. Mở [👉 **Graph API Explorer**](https://developers.facebook.com/tools/explorer/)
+                2. Tại mục **User or Page**: Chọn trực tiếp **Fanpage của bạn** (Ví dụ: `HReview`).
+                3. Tích chọn các quyền: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`.
+                4. Bấm **Generate Access Token** -> Copy mã Token dán vào ô bên dưới:
+                """
+            )
             input_fb_tok = st.text_input(
                 "Mã Meta Access Token:",
                 value=current_fb_tok,
@@ -198,7 +207,7 @@ with st.sidebar:
                 if st.button("⚡ Lưu & Kết Nối Fanpage", key="btn_save_and_fetch_fb", type="primary", use_container_width=True):
                     cleaned_tok = input_fb_tok.strip()
                     if not cleaned_tok:
-                        st.warning("Vui lòng dán mã Token vào trước nhé!")
+                        st.warning("⚠️ Vui lòng dán mã Token (bắt đầu bằng EAA...) vào ô trên trước nhé!")
                     else:
                         with st.spinner("Đang kết nối Facebook Graph API..."):
                             ok, pages, msg = fetch_facebook_pages(cleaned_tok)
@@ -241,30 +250,55 @@ with st.sidebar:
             else:
                 st.info("⚪ Chưa có Fanpage nào được kết nối.")
                 
-            st.markdown("[👉 **Bấm vào đây để mở Graph API Explorer lấy mã Token mới**](https://developers.facebook.com/tools/explorer/)")
-            
-            with st.expander("♾️ Cách Lấy Token VĨNH VIỄN (Dùng Trọn Đời - Không Cần Kết Nối Lại)"):
+            # --- CÁCH 2: KÍCH HOẠT TOKEN VĨNH VIỄN QUA APP ID & SECRET ---
+            st.markdown("---")
+            with st.expander("♾️ Cách 2: Tự Động Kích Hoạt Token VĨNH VIỄN (Bằng App ID & App Secret)"):
                 st.markdown(
                     """
-                    **Tại sao token bị hết hạn?** Mã lấy nhanh từ Graph API Explorer mặc định là token tạm thời (chỉ dùng được 1-2 tiếng). Để **kết nối 1 lần dùng mãi mãi**, bạn có 2 cách:
-                    
-                    **🌟 Cách 1: Tự động kích hoạt ngay bằng App ID & App Secret:**
-                    - Vào [developers.facebook.com/apps](https://developers.facebook.com/apps) -> Chọn App của bạn -> Vào **Cài đặt ứng dụng** > **Thông tin cơ bản** -> Copy **ID ứng dụng** và **Khóa bí mật của ứng dụng**.
+                    > **Lưu ý quan trọng**: Để Meta cấp Token vĩnh viễn, bạn **bắt buộc phải có đủ 3 thông tin**:
+                    > 1. **Mã Token tạm thời** (để Meta xác định tài khoản Facebook nào đang cấp quyền).
+                    > 2. **App ID & App Secret** (để Meta cấp phép cho ứng dụng của bạn dùng vĩnh viễn).
                     """
                 )
-                perm_app_id = st.text_input("App ID (ID ứng dụng Meta):", value=fb_cfg.get("app_id", ""), key="input_perm_app_id")
-                perm_app_secret = st.text_input("App Secret (Khóa bí mật):", value=fb_cfg.get("app_secret", ""), type="password", key="input_perm_app_secret")
+                perm_token_val = input_fb_tok.strip() or current_fb_tok.strip()
+                perm_token_input = st.text_input(
+                    "1️⃣ Mã Token tạm thời (lấy từ Graph API Explorer):",
+                    value=perm_token_val,
+                    placeholder="Dán mã EAAG... hoặc EAA... vào đây",
+                    key="input_perm_token_direct"
+                )
+                perm_app_id = st.text_input(
+                    "2️⃣ App ID (ID ứng dụng Meta):",
+                    value=fb_cfg.get("app_id", ""),
+                    placeholder="Ví dụ: 123456789012345",
+                    key="input_perm_app_id"
+                )
+                perm_app_secret = st.text_input(
+                    "3️⃣ App Secret (Khóa bí mật của ứng dụng):",
+                    value=fb_cfg.get("app_secret", ""),
+                    type="password",
+                    placeholder="Chuỗi ký tự bí mật trong Cài đặt ứng dụng Meta",
+                    key="input_perm_app_secret"
+                )
+                
                 if st.button("🚀 Kích Hoạt Token Fanpage Vĩnh Viễn", key="btn_activate_perm_fb", use_container_width=True):
-                    cleaned_tok = input_fb_tok.strip()
-                    if not cleaned_tok or not perm_app_id.strip() or not perm_app_secret.strip():
-                        st.warning("Vui lòng nhập Token hiện tại, App ID và App Secret nhé!")
+                    tok_to_use = perm_token_input.strip() or input_fb_tok.strip() or current_fb_tok.strip()
+                    app_id_to_use = perm_app_id.strip()
+                    app_secret_to_use = perm_app_secret.strip()
+                    
+                    if not tok_to_use:
+                        st.warning("⚠️ Bạn chưa nhập **Mã Token tạm thời ở ô số 1️⃣**! Hãy mở [Graph API Explorer](https://developers.facebook.com/tools/explorer/) bấm Generate Token rồi dán vào ô 1️⃣ nhé.")
+                    elif not app_id_to_use:
+                        st.warning("⚠️ Bạn chưa nhập **App ID ở ô số 2️⃣**!")
+                    elif not app_secret_to_use:
+                        st.warning("⚠️ Bạn chưa nhập **App Secret ở ô số 3️⃣**!")
                     else:
                         with st.spinner("Đang kích hoạt Token Vĩnh Viễn từ Meta..."):
-                            ok, pages, msg = get_permanent_page_token(cleaned_tok, perm_app_id.strip(), perm_app_secret.strip())
+                            ok, pages, msg = get_permanent_page_token(tok_to_use, app_id_to_use, app_secret_to_use)
                         if ok:
                             fb_cfg["saved_pages"] = pages
-                            fb_cfg["app_id"] = perm_app_id.strip()
-                            fb_cfg["app_secret"] = perm_app_secret.strip()
+                            fb_cfg["app_id"] = app_id_to_use
+                            fb_cfg["app_secret"] = app_secret_to_use
                             if pages and pages[0].get("access_token"):
                                 fb_cfg["user_token"] = pages[0]["access_token"]
                             soc_cfg["facebook_config"] = fb_cfg
@@ -274,17 +308,6 @@ with st.sidebar:
                             st.rerun()
                         else:
                             st.error(f"❌ {msg}")
-                
-                st.markdown("---")
-                st.markdown(
-                    """
-                    **✨ Cách 2: Lấy thủ công trên Facebook (30 giây):**
-                    1. Vào [Graph API Explorer](https://developers.facebook.com/tools/explorer/)
-                    2. Tại ô **User or Page**: Chọn trực tiếp **Fanpage `HReview`** (thay vì User Token).
-                    3. Bấm vào biểu tượng **(i)** màu xanh bên cạnh ô Access Token -> Bấm **Mở trong Công cụ kiểm tra quyền truy cập**.
-                    4. Bấm nút **Gia hạn mã truy cập (Extend Access Token)** ở cuối trang -> Copy mã có trạng thái `Expires: Never` dán vào bot là xong!
-                    """
-                )
 
     st.markdown("---")
     st.markdown("### ⚙️ Cấu Hình Kênh")

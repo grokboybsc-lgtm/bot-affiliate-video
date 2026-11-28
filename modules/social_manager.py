@@ -818,6 +818,38 @@ def get_permanent_page_token(short_token: str, app_id: str, app_secret: str) -> 
         res_ex = requests.get(exchange_url, params=exchange_params, timeout=15)
         ex_data = res_ex.json()
         if res_ex.status_code != 200 or "access_token" not in ex_data:
+            # Nếu đổi exchange_token lỗi (ví dụ token vốn đã là Page Token hoặc đã là Long-lived),
+            # thử trực tiếp dùng short_token gọi /me/accounts hoặc /me
+            url_accounts = "https://graph.facebook.com/v21.0/me/accounts"
+            res_acc = requests.get(url_accounts, params={"access_token": short_token.strip(), "fields": "id,name,category,access_token,tasks"}, timeout=15)
+            acc_data = res_acc.json()
+            if res_acc.status_code == 200 and "data" in acc_data and len(acc_data["data"]) > 0:
+                pages = acc_data["data"]
+                for p in pages:
+                    p_tok = p.get("access_token", short_token.strip())
+                    p_perm, p_status, _ = check_facebook_token_permissions(p_tok)
+                    p["has_post_perm"] = p_perm
+                    p["status"] = p_status
+                    p["is_permanent"] = True
+                return True, pages, f"🎉 Đã kết nối thành công {len(pages)} Fanpage!"
+            
+            # Thử kiểm tra xem có phải token này là Page Token trực tiếp của 1 Page
+            url_me = "https://graph.facebook.com/v21.0/me"
+            res_me = requests.get(url_me, params={"access_token": short_token.strip(), "fields": "id,name,category"}, timeout=15)
+            me_data = res_me.json()
+            if res_me.status_code == 200 and "id" in me_data and "name" in me_data and "category" in me_data:
+                p_perm, p_status, _ = check_facebook_token_permissions(short_token.strip())
+                page_obj = [{
+                    "id": me_data["id"],
+                    "name": me_data["name"],
+                    "category": me_data.get("category", "Page"),
+                    "access_token": short_token.strip(),
+                    "has_post_perm": p_perm,
+                    "status": p_status,
+                    "is_permanent": True
+                }]
+                return True, page_obj, f"🎉 Đã kết nối thành công trực tiếp Fanpage: {me_data['name']}!"
+
             err = ex_data.get("error", {}).get("message", res_ex.text)
             return False, [], f"Lỗi đổi Token từ Facebook: {err}"
 
