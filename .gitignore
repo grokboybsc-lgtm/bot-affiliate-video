@@ -23,3 +23,6 @@ assets/social_accounts.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Cloudflare tunnel
+cloudflared.exe
