@@ -108,13 +108,20 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
                 print("[Muse Bot] Đã khởi động Chrome ngầm với profile người dùng.")
             except Exception as launch_err:
                 print(f"[Muse Bot] Thử giải phóng tiến trình cũ: {launch_err}")
+                if "Executable doesn't exist" in str(launch_err) or "playwright install" in str(launch_err):
+                    print(f"[Muse Bot] Trình duyệt Playwright chưa được cài đặt trên môi trường này.")
+                    return None
                 try:
                     subprocess.run(["taskkill", "/F", "/IM", "chrome.exe", "/T"], capture_output=True, timeout=3)
                     time.sleep(1.5)
                 except Exception:
                     pass
                 _clean_zombie_chrome(profile_dir)
-                context = p.chromium.launch_persistent_context(**launch_args)
+                try:
+                    context = p.chromium.launch_persistent_context(**launch_args)
+                except Exception as final_err:
+                    print(f"[Muse Bot] Không thể khởi động Chrome: {final_err}")
+                    return None
 
         # 3. Mở trang quản lý media của Muse.ai
         page = None

@@ -842,14 +842,16 @@ with tab_single:
             )
 
         st.markdown("##### 🚀 Chọn Công Nghệ Tạo Video:")
+        muse_ready = is_muse_logged_in()
+        default_mode_idx = 0 if muse_ready else 1
         video_mode = st.radio(
             "Bạn muốn biến ảnh trên thành video bằng cách nào:",
             [
                 "🤖 Dùng Muse.ai tạo video chuyển động từ ảnh (Khuyên dùng - Review không lộ mặt)",
-                "🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg)",
+                "🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg - Tạo video ngay từ 3 ảnh)",
                 "🔗 Dán link video hoặc tải file MP4 có sẵn"
             ],
-            index=0
+            index=default_mode_idx
         )
         
         muse_prompt_text = ""
@@ -1032,8 +1034,18 @@ with tab_single:
                     # 4. Dựng video theo từng chế độ đã chọn
                     if "Muse.ai" in video_mode:
                         if not muse_direct_link.strip() and not image_paths:
-                            st.warning("⚠️ Bạn chưa dán ảnh sản phẩm nào! Vui lòng bấm nút '📋 BẤM ĐỂ DÁN ẢNH' ở trên trước nhé.")
+                            st.warning("⚠️ Bạn chưa dán ảnh sản phẩm nào! Vui lòng dán link Shopee hoặc bấm nút '📋 BẤM ĐỂ DÁN ẢNH' ở trên trước nhé.")
                             st.stop()
+                        
+                        if not muse_direct_link.strip() and not is_muse_logged_in():
+                            st.warning(
+                                "⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\n"
+                                "- Trên môi trường Cloud hoặc chưa đăng nhập Muse.ai, bot không thể mở trình duyệt tự động.\n"
+                                "- 👉 **Khuyên dùng:** Bạn hãy chọn chế độ **'🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg - Tạo video ngay từ 3 ảnh)'** ở mục **Chọn Công Nghệ Tạo Video** phía trên để tạo ngay video dọc chất lượng cao từ 3 ảnh Shopee/TikTok vừa lấy!\n"
+                                "- Hoặc nếu bạn đã tạo video trên web Muse.ai, hãy dán link video (https://muse.ai/v/...) vào ô link trực tiếp bên trên nhé."
+                            )
+                            st.stop()
+
                         muse_gen_video = None
                         if muse_direct_link.strip():
                             with st.spinner("📥 Đang tải video trực tiếp từ link Muse.ai..."):
