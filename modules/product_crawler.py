@@ -153,16 +153,39 @@ def extract_from_shopee_input(raw_input: str) -> tuple[str, list[str]]:
 
     decoded_url = unquote(final_url)
 
-    # 5. Nếu chưa có tiêu đề, bóc từ slug URL dạng: shopee.vn/Ten-San-Pham-i.123.456
+    # 5. Nếu chưa có tiêu đề, bóc từ slug URL dạng: shopee.vn/Ten-San-Pham-i.123.456 hoặc shopee.vn/shop/Ten-San-Pham-i.123.456
     if not title:
-        m_slug = re.search(r'shopee\.vn/([^/?#]+)-i\.\d+\.\d+', decoded_url)
+        m_slug = re.search(r'([^\/?#]+)-i\.\d+\.\d+', decoded_url)
         if m_slug:
             title = clean_product_title(m_slug.group(1).replace('-', ' '))
         else:
             path = urlparse(decoded_url).path.strip('/')
             parts = path.split('/')
-            if parts and '-i.' in parts[0]:
-                title = clean_product_title(parts[0].split('-i.')[0].replace('-', ' '))
+            for p in parts:
+                if '-i.' in p:
+                    title = clean_product_title(p.split('-i.')[0].replace('-', ' '))
+                    break
+
+    # 5b. Nếu người dùng dán cả đoạn văn bản chia sẻ kèm link (ví dụ: "Dầu gội bưởi... https://s.shopee.vn/...")
+    if not title:
+        text_without_url = re.sub(r'https?://\S+', '', raw_input).strip()
+        clean_cand = clean_product_title(text_without_url)
+        if len(clean_cand) > 3:
+            title = clean_cand
+
+    # 5c. Thử bóc từ thẻ meta OpenGraph trong HTML nếu có
+    if not title and html:
+        m_og_t = re.search(r'<meta\s+(?:property|name)=["\']og:title["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
+        if m_og_t:
+            cand = clean_product_title(m_og_t.group(1))
+            if cand and "shopee" not in cand.lower():
+                title = cand
+        if not title:
+            m_t_tag = re.search(r'<title>(.*?)</title>', html, re.IGNORECASE)
+            if m_t_tag:
+                cand = clean_product_title(m_t_tag.group(1))
+                if cand and "shopee" not in cand.lower():
+                    title = cand
 
     # 6. Cố gắng tìm ảnh gốc trên CDN Shopee từ HTML nếu có
     if html:
@@ -252,8 +275,9 @@ def fetch_product_info_from_url(raw_input: str, max_images: int = 3) -> dict:
 
     # Nếu không có link hoặc không lấy được tiêu đề, dùng trực tiếp chuỗi văn bản làm tên sản phẩm
     if not title:
-        # Nếu người dùng chỉ dán tên sản phẩm hoặc link có tên
-        clean_text = clean_product_title(raw_input)
+        # Tách bỏ URL nếu người dùng dán kèm cả link và tên
+        text_without_url = re.sub(r'https?://\S+', '', raw_input).strip()
+        clean_text = clean_product_title(text_without_url if text_without_url else raw_input)
         if len(clean_text) > 3 and not clean_text.startswith("http"):
             title = clean_text
 
