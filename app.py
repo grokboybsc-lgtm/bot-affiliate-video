@@ -1204,82 +1204,108 @@ with tab_single:
                     scheduled_ts = int(scheduled_dt.timestamp())
                     st.info(f"💡 Video sẽ được tự động xuất bản vào lúc: **{scheduled_dt.strftime('%H:%M ngày %d/%m/%Y')}**. Sau khi lên lịch xong, bạn có thể tắt máy tính đi ngủ, máy chủ TikTok và Facebook sẽ tự động công khai video đúng giờ!")
                 
-                col_pt_tt, col_pt_fb = st.columns(2)
+                col_pt_fb, col_pt_tt = st.columns(2)
                 soc_cfg_post = load_social_config()
                 
-                with col_pt_tt:
-                    st.markdown("#### 🎵 Kênh TikTok")
-                    enable_post_tt = st.checkbox("Đăng lên TikTok", value=False, key="cb_post_tt")
-                    tt_chan_list = soc_cfg_post.get("tiktok_channels", [])
-                    tt_chan_names = [f"{ch.get('icon', '📱')} {ch['name']}" for ch in tt_chan_list]
-                    
-                    cur_ch_slug = get_channel_slug(clean_channel_name)
-                    def_t_idx = 0
-                    for t_i, ch in enumerate(tt_chan_list):
-                        if ch["slug"] == cur_ch_slug:
-                            def_t_idx = t_i
-                            break
-                            
-                    sel_tt_name = st.selectbox(
-                        "Chọn tài khoản TikTok:",
-                        tt_chan_names,
-                        index=min(def_t_idx, len(tt_chan_names) - 1) if tt_chan_names else 0,
-                        key="sel_post_tt_name"
-                    )
-                    sel_tt_slug = tt_chan_list[tt_chan_names.index(sel_tt_name)]["slug"] if tt_chan_names else "gia_dung"
-
-                    is_tt_ready = is_tiktok_logged_in(sel_tt_slug)
-                    if is_tt_ready:
-                        st.caption("🟢 Trạng thái: Đã đăng nhập & sẵn sàng đăng")
-                    else:
-                        st.warning(f"⚠️ Kênh **{sel_tt_name}** chưa đăng nhập tài khoản.")
-                        col_tt_l1, col_tt_l2 = st.columns([1.3, 1.0])
-                        with col_tt_l1:
-                            if st.button("🚀 Mở Chrome Đăng Nhập", key=f"btn_quick_login_{sel_tt_slug}", use_container_width=True):
-                                launch_tiktok_login_window(sel_tt_slug, sel_tt_name)
-                                st.toast("Đang mở Chrome để bạn quét mã QR...", icon="📱")
-                        with col_tt_l2:
-                            if st.button("🔄 Đã quét xong", key=f"btn_refresh_tt_status_{sel_tt_slug}", use_container_width=True):
-                                st.rerun()
-                    
+                # ==============================================================
+                # Ô 1: ĐĂNG LÊN FACEBOOK REELS (CÓ KHUNG VIỀN RIÊNG, NÚT RIÊNG)
+                # ==============================================================
                 with col_pt_fb:
-                    st.markdown("#### 📘 Fanpage Facebook")
-                    fb_pages_saved = soc_cfg_post.get("facebook_config", {}).get("saved_pages", [])
-                    enable_post_fb = st.checkbox("Đăng lên Facebook Reels", value=bool(fb_pages_saved), key="cb_post_fb")
-                    page_map = {p["name"]: p for p in fb_pages_saved}
-                    sel_page_names = st.multiselect(
-                        "Chọn các Fanpage muốn đăng:",
-                        list(page_map.keys()),
-                        default=list(page_map.keys()),
-                        key="ms_fb_pages_to_post"
-                    )
-                    if not fb_pages_saved:
-                        st.caption("Chưa có Fanpage nào được kết nối trong thanh bên.")
-                    else:
-                        for pn in sel_page_names:
-                            p_info = page_map.get(pn, {})
-                            p_tok = p_info.get("access_token", "")
-                            p_has_perm, p_status, _ = check_facebook_token_permissions(p_tok)
-                            if not p_has_perm:
-                                if p_status == "expired":
-                                    st.error(f"🔴 Trang **{pn}**: Token đã hết hạn! Vui lòng lấy mã mới ở mục '📱 Quản Lý Đa Kênh MXH' trên thanh bên.")
+                    with st.container(border=True):
+                        st.markdown("#### 📘 Ô Đăng Facebook Reels")
+                        fb_pages_saved = soc_cfg_post.get("facebook_config", {}).get("saved_pages", [])
+                        if not fb_pages_saved:
+                            st.warning("⚠️ Chưa có Fanpage nào được kết nối!")
+                            st.caption("Vào mục '📱 Quản Lý Đa Kênh MXH' trên thanh bên để kết nối Fanpage Facebook.")
+                            sel_page_names = []
+                            page_map = {}
+                        else:
+                            page_map = {p["name"]: p for p in fb_pages_saved}
+                            sel_page_names = st.multiselect(
+                                "Chọn các Fanpage muốn đăng:",
+                                list(page_map.keys()),
+                                default=list(page_map.keys()),
+                                key="ms_fb_pages_to_post"
+                            )
+                            for pn in sel_page_names:
+                                p_info = page_map.get(pn, {})
+                                p_tok = p_info.get("access_token", "")
+                                p_has_perm, p_status, _ = check_facebook_token_permissions(p_tok)
+                                if not p_has_perm:
+                                    if p_status == "expired":
+                                        st.error(f"🔴 **{pn}**: Token đã hết hạn! Vui lòng cập nhật ở thanh bên.")
+                                    else:
+                                        st.warning(f"⚠️ **{pn}**: Chưa có quyền `pages_manage_posts`.")
                                 else:
-                                    st.warning(f"⚠️ Trang **{pn}** chưa có quyền `pages_manage_posts` (quyền đăng bài). Cần cập nhật token tại [developers.facebook.com/tools/explorer/](https://developers.facebook.com/tools/explorer/) để đăng được video!")
-                            else:
-                                st.caption(f"🟢 Trang **{pn}**: Đã sẵn sàng đăng Reels")
+                                    st.caption(f"🟢 **{pn}**: Sẵn sàng đăng Reels")
 
-                if st.button("🚀 BẤM ĐỂ TỰ ĐỘNG ĐĂNG VIDEO LÊN CÁC KÊNH ĐÃ CHỌN", key="btn_run_auto_post", use_container_width=True):
-                    if not enable_post_tt and not enable_post_fb:
-                        st.warning("⚠️ Bạn chưa tích chọn nền tảng nào (TikTok hoặc Facebook)!")
-                    else:
-                        post_prog = st.progress(0.0)
-                        post_stat = st.empty()
+                        if st.button("🚀 BẤM ĐĂNG LÊN FACEBOOK REELS", key="btn_post_fb_only", type="primary", use_container_width=True):
+                            if not sel_page_names:
+                                st.warning("⚠️ Vui lòng chọn ít nhất 1 Fanpage để đăng!")
+                            else:
+                                fb_prog = st.progress(0.0)
+                                fb_stat = st.empty()
+                                for p_idx, pn in enumerate(sel_page_names):
+                                    p_obj = page_map[pn]
+                                    fb_stat.info(f"📘 Facebook: Đang tải lên Fanpage '{pn}' ({p_idx+1}/{len(sel_page_names)})...")
+                                    fb_ok, fb_res = publish_facebook_reel(
+                                        page_id=p_obj["id"],
+                                        page_token=p_obj["access_token"],
+                                        video_path=latest,
+                                        description=auto_caption,
+                                        schedule_timestamp=scheduled_ts if is_scheduled_mode else None
+                                    )
+                                    if fb_ok:
+                                        st.success(f"✅ Fanpage '{pn}': {fb_res}")
+                                    else:
+                                        st.error(f"❌ Fanpage '{pn}': {fb_res}")
+                                    fb_prog.progress((p_idx + 1) / len(sel_page_names))
+                                fb_stat.success("🎉 Đã hoàn tất đăng video lên Facebook Reels!")
+
+                # ==============================================================
+                # Ô 2: ĐĂNG LÊN TIKTOK (CÓ KHUNG VIỀN RIÊNG, NÚT RIÊNG)
+                # ==============================================================
+                with col_pt_tt:
+                    with st.container(border=True):
+                        st.markdown("#### 🎵 Ô Đăng Lên TikTok")
+                        tt_chan_list = soc_cfg_post.get("tiktok_channels", [])
+                        tt_chan_names = [f"{ch.get('icon', '📱')} {ch['name']}" for ch in tt_chan_list]
                         
-                        # 1. Đăng lên TikTok
-                        if enable_post_tt:
+                        cur_ch_slug = get_channel_slug(clean_channel_name)
+                        def_t_idx = 0
+                        for t_i, ch in enumerate(tt_chan_list):
+                            if ch["slug"] == cur_ch_slug:
+                                def_t_idx = t_i
+                                break
+                                
+                        sel_tt_name = st.selectbox(
+                            "Chọn tài khoản TikTok:",
+                            tt_chan_names,
+                            index=min(def_t_idx, len(tt_chan_names) - 1) if tt_chan_names else 0,
+                            key="sel_post_tt_name"
+                        )
+                        sel_tt_slug = tt_chan_list[tt_chan_names.index(sel_tt_name)]["slug"] if tt_chan_names else "gia_dung"
+
+                        is_tt_ready = is_tiktok_logged_in(sel_tt_slug)
+                        if is_tt_ready:
+                            st.caption("🟢 Trạng thái: Đã đăng nhập & sẵn sàng đăng")
+                        else:
+                            st.warning(f"⚠️ Kênh **{sel_tt_name}** chưa đăng nhập tài khoản.")
+                            col_tt_l1, col_tt_l2 = st.columns([1.3, 1.0])
+                            with col_tt_l1:
+                                if st.button("🚀 Mở Chrome Đăng Nhập", key=f"btn_quick_login_{sel_tt_slug}", use_container_width=True):
+                                    launch_tiktok_login_window(sel_tt_slug, sel_tt_name)
+                                    st.toast("Đang mở Chrome để bạn quét mã QR...", icon="📱")
+                            with col_tt_l2:
+                                if st.button("🔄 Đã quét xong", key=f"btn_refresh_tt_status_{sel_tt_slug}", use_container_width=True):
+                                    st.rerun()
+
+                        if st.button("🚀 BẤM ĐĂNG LÊN TIKTOK", key="btn_post_tt_only", type="primary", use_container_width=True):
+                            tt_prog = st.progress(0.0)
+                            tt_stat = st.empty()
                             def update_tt_st(m, f):
-                                post_stat.info(f"🎵 TikTok: {m}")
-                                post_prog.progress(min(max(f, 0.0), 1.0))
+                                tt_stat.info(f"🎵 TikTok: {m}")
+                                tt_prog.progress(min(max(f, 0.0), 1.0))
                             tt_ok, tt_res = post_video_to_tiktok(
                                 video_path=latest,
                                 caption=auto_caption,
@@ -1289,32 +1315,57 @@ with tab_single:
                                 progress_callback=update_tt_st
                             )
                             if tt_ok:
-                                st.success(f"🎵 TikTok ({sel_tt_name}): {tt_res}")
+                                st.success(f"✅ TikTok ({sel_tt_name}): {tt_res}")
                             else:
-                                st.error(f"🎵 TikTok ({sel_tt_name}): {tt_res}")
-                                
-                        # 2. Đăng lên Facebook Reels
-                        if enable_post_fb:
-                            if not sel_page_names:
-                                st.warning("⚠️ Bạn đã tích chọn Facebook nhưng chưa chọn Fanpage nào ở trên!")
+                                st.error(f"❌ TikTok ({sel_tt_name}): {tt_res}")
+                            tt_prog.progress(1.0)
+
+                # Nút phụ: Đăng đồng thời cả 2 kênh nếu muốn
+                st.markdown("<div style='height: 4px;'></div>", unsafe_allow_html=True)
+                if st.button("⚡ BẤM ĐỂ ĐĂNG ĐỒNG THỜI CẢ 2 NỀN TẢNG (FACEBOOK & TIKTOK)", key="btn_post_both_platforms", use_container_width=True):
+                    post_prog = st.progress(0.0)
+                    post_stat = st.empty()
+                    
+                    # 1. Đăng lên TikTok
+                    def update_tt_both(m, f):
+                        post_stat.info(f"🎵 TikTok: {m}")
+                        post_prog.progress(min(max(f * 0.5, 0.0), 0.5))
+                    tt_ok, tt_res = post_video_to_tiktok(
+                        video_path=latest,
+                        caption=auto_caption,
+                        slug=sel_tt_slug,
+                        is_draft=is_draft_mode,
+                        schedule_datetime=scheduled_dt if is_scheduled_mode else None,
+                        progress_callback=update_tt_both
+                    )
+                    if tt_ok:
+                        st.success(f"✅ TikTok ({sel_tt_name}): {tt_res}")
+                    else:
+                        st.error(f"❌ TikTok ({sel_tt_name}): {tt_res}")
+                    post_prog.progress(0.5)
+
+                    # 2. Đăng lên Facebook Reels
+                    if not sel_page_names:
+                        st.warning("⚠️ Chưa chọn Fanpage Facebook nào để đăng!")
+                    else:
+                        for p_idx, pn in enumerate(sel_page_names):
+                            p_obj = page_map[pn]
+                            post_stat.info(f"📘 Facebook: Đang tải lên Fanpage '{pn}' ({p_idx+1}/{len(sel_page_names)})...")
+                            fb_ok, fb_res = publish_facebook_reel(
+                                page_id=p_obj["id"],
+                                page_token=p_obj["access_token"],
+                                video_path=latest,
+                                description=auto_caption,
+                                schedule_timestamp=scheduled_ts if is_scheduled_mode else None
+                            )
+                            if fb_ok:
+                                st.success(f"✅ Fanpage '{pn}': {fb_res}")
                             else:
-                                for p_idx, pn in enumerate(sel_page_names):
-                                    p_obj = page_map[pn]
-                                    post_stat.info(f"📘 Facebook: Đang tải lên Fanpage '{pn}' ({p_idx+1}/{len(sel_page_names)})...")
-                                    fb_ok, fb_res = publish_facebook_reel(
-                                        page_id=p_obj["id"],
-                                        page_token=p_obj["access_token"],
-                                        video_path=latest,
-                                        description=auto_caption,
-                                        schedule_timestamp=scheduled_ts if is_scheduled_mode else None
-                                    )
-                                    if fb_ok:
-                                        st.success(f"📘 Fanpage '{pn}': {fb_res}")
-                                    else:
-                                        st.error(f"📘 Fanpage '{pn}': {fb_res}")
-                                        
-                        post_prog.progress(1.0)
-                        post_stat.success("🎉 Hoàn tất quá trình đăng video lên các mạng xã hội!")
+                                st.error(f"❌ Fanpage '{pn}': {fb_res}")
+                            post_prog.progress(0.5 + 0.5 * ((p_idx + 1) / len(sel_page_names)))
+                            
+                    post_prog.progress(1.0)
+                    post_stat.success("🎉 Hoàn tất quá trình đăng video lên cả 2 nền tảng!")
         else:
             st.info("🎬 Khi bạn bấm **'✨ BẮT ĐẦU TẠO VIDEO'**, video mới hoàn chỉnh sẽ hiển thị tại đây để bạn xem trước và tải về.")
             if existing_videos:
