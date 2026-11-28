@@ -36,6 +36,9 @@ def clean_product_title(title: str) -> str:
     title = re.sub(r'\|\s*Tiki.*$', '', title, flags=re.IGNORECASE)
     title = re.sub(r'\[.*?\]\s*', '', title)  # Bỏ mã [Mã FREESHIP]
     title = re.sub(r'\(.*?\)\s*$', '', title) # Bỏ các ghi chú đuôi như (Có sẵn)
+    title = re.sub(r'\.{2,}', '', title)      # Bỏ dấu ... ở đuôi
+    title = re.sub(r'^\s*Mua\s+', '', title, flags=re.IGNORECASE) # Bỏ chữ Mua ở đầu
+    title = re.sub(r'[\,\.\s]+$', '', title)  # Bỏ dấu chấm phẩy thừa ở cuối
     title = re.sub(r'\s+', ' ', title).strip()
     return title
 
@@ -89,15 +92,15 @@ def extract_from_shopee_input(raw_input: str) -> tuple[str, list[str]]:
     """
     Trích xuất tên sản phẩm và ảnh từ Shopee qua nhiều lớp:
     Lớp 1: Bóc từ đoạn chia sẻ từ App Shopee ("Mua [Tên] tại Shopee...")
-    Lớp 2: Theo dõi link rút gọn (s.shopee.vn, vn.shp.ee) lấy URL đầy đủ
+    Lớp 2: Quét link rút gọn (s.shopee.vn, vn.shp.ee) bằng Social Bot Pre-render engine (lấy sạch tên gốc và ảnh CDN gốc)
     Lớp 3: Bóc từ slug URL (shopee.vn/Ten-San-Pham-i.xxx.yyy)
-    Lớp 4: Tự động bổ sung ảnh chất lượng cao
+    Lớp 4: Quét toàn bộ HTML tìm thẻ meta, OpenGraph và ảnh CDN Shopee
     """
     title = ""
     img_urls = []
 
     # 1. Bóc từ đoạn văn bản người dùng copy từ app Shopee
-    m_share = re.search(r'Mua\s+(.*?)\s+(?:với giá|tại Shopee|giảm giá|trên Shopee)', raw_input, re.IGNORECASE)
+    m_share = re.search(r'Mua\s+(.*?)\s+(?:với giá|tại Shopee|giảm giá|trên Shopee|giá tốt)', raw_input, re.IGNORECASE)
     if m_share:
         cand_title = m_share.group(1).strip()
         if len(cand_title) > 3:
@@ -107,7 +110,36 @@ def extract_from_shopee_input(raw_input: str) -> tuple[str, list[str]]:
     m_url = re.search(r'(https?://[^\s]+)', raw_input)
     target_url = m_url.group(1) if m_url else raw_input.strip()
 
-    # 3. Theo dõi chuyển hướng
+    # 3. Với các link rút gọn của Shopee (s.shopee.vn, vn.shp.ee...), dùng cơ chế Social Bot Fetcher
+    # Shopee luôn cung cấp SSR Pre-render đầy đủ cho Twitterbot / TelegramBot mà không bị chặn captcha/bot-check
+    if any(k in target_url.lower() for k in ["s.shopee.vn", "shp.ee"]):
+        for bot_ua in ['Twitterbot/1.0', 'TelegramBot (like TwitterBot)']:
+            try:
+                res = requests.get(target_url, headers={'User-Agent': bot_ua, 'Accept-Language': 'vi-VN,vi;q=0.9'}, timeout=8)
+                if res.status_code == 200 and res.text:
+                    # Lấy tên đầy đủ từ meta description: "Mua [Tên sản phẩm đầy đủ] giá tốt..."
+                    m_desc = re.search(r'content=["\']Mua\s+(.*?)\s+(?:giá tốt|với giá|tại Shopee)', res.text, re.IGNORECASE)
+                    if m_desc and not title:
+                        title = clean_product_title(m_desc.group(1))
+
+                    if not title:
+                        m_og = re.search(r'<meta\s+property=["\']og:title["\']\s+content=["\'](.*?)["\']', res.text, re.IGNORECASE)
+                        if m_og:
+                            title = clean_product_title(m_og.group(1))
+
+                    # Ảnh gốc chất lượng cao từ thẻ OpenGraph
+                    m_imgs = re.findall(r'<meta\s+property=["\']og:(?:square_)?image["\']\s+content=["\'](.*?)["\']', res.text, re.IGNORECASE)
+                    for u in m_imgs:
+                        clean_u = re.sub(r'@aspect.*$', '', u)
+                        if clean_u not in img_urls:
+                            img_urls.append(clean_u)
+
+                    if title:
+                        break
+            except Exception:
+                pass
+
+    # 4. Nếu chưa có tên hoặc là link thông thường, theo dõi chuyển hướng
     session = requests.Session()
     session.headers.update(HEADERS)
     final_url = target_url
@@ -121,7 +153,7 @@ def extract_from_shopee_input(raw_input: str) -> tuple[str, list[str]]:
 
     decoded_url = unquote(final_url)
 
-    # 4. Nếu chưa có tiêu đề, bóc từ slug URL dạng: shopee.vn/Ten-San-Pham-i.123.456
+    # 5. Nếu chưa có tiêu đề, bóc từ slug URL dạng: shopee.vn/Ten-San-Pham-i.123.456
     if not title:
         m_slug = re.search(r'shopee\.vn/([^/?#]+)-i\.\d+\.\d+', decoded_url)
         if m_slug:
@@ -132,14 +164,15 @@ def extract_from_shopee_input(raw_input: str) -> tuple[str, list[str]]:
             if parts and '-i.' in parts[0]:
                 title = clean_product_title(parts[0].split('-i.')[0].replace('-', ' '))
 
-    # 5. Cố gắng tìm ảnh gốc trên CDN Shopee từ HTML nếu có
+    # 6. Cố gắng tìm ảnh gốc trên CDN Shopee từ HTML nếu có
     if html:
-        found_hashes = re.findall(r'(?:down-vn\.img\.susercontent\.com|cf\.shopee\.vn)/file/([a-f0-9]{32})', html)
-        seen = set()
+        found_hashes = re.findall(r'(?:down-vn\.img\.susercontent\.com|cf\.shopee\.vn)/file/([a-f0-9]{32}|sg-[a-z0-9\-]+|vn-[a-z0-9\-]+)', html)
+        seen = set(img_urls)
         for h in found_hashes:
-            if h not in seen:
-                seen.add(h)
-                img_urls.append(f"https://down-vn.img.susercontent.com/file/{h}")
+            u = f"https://down-vn.img.susercontent.com/file/{h}"
+            if u not in seen:
+                seen.add(u)
+                img_urls.append(u)
 
     return title, img_urls
 
@@ -159,6 +192,15 @@ def extract_from_tiktok_input(raw_input: str) -> tuple[str, list[str]]:
         html = resp.text
     except Exception:
         pass
+
+    # Nếu không lấy được bằng headers thông thường, thử với social bot header
+    if not html or "<title>" not in html.lower():
+        try:
+            bot_resp = requests.get(target_url, headers={'User-Agent': 'Twitterbot/1.0'}, timeout=8)
+            if bot_resp.status_code == 200:
+                html = bot_resp.text
+        except Exception:
+            pass
 
     if html:
         # Tiêu đề từ OpenGraph hoặc title tag
