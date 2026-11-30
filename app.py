@@ -512,10 +512,12 @@ with tab_single:
             ph_bene = "Ví dụ: Dọn sạch mọi ngóc ngách ghế sofa, gầm giường, ô tô chỉ trong 5 phút..."
 
         # 🛒 1-CLICK TỰ ĐỘNG LẤY TÊN VÀ BỘ 4-5 ẢNH TỪ LINK SHOPEE / TIKTOK SHOP
+        create_btn_top = False
+        create_btn_mid = False
         with st.container(border=True):
             st.markdown("### 🛒 Nhập Nhanh Bằng Link Shopee / TikTok Shop")
             st.caption("Dán link Shopee hoặc TikTok Shop, bot sẽ tự động truy cập lấy Tên & bộ 4–5 Ảnh đẹp nhất nạp vào studio:")
-            col_link_in, col_link_btn = st.columns([3.2, 1.4])
+            col_link_in, col_link_btn, col_create_top = st.columns([2.0, 1.15, 1.45])
             with col_link_in:
                 prod_url_input = st.text_input(
                     "Link sản phẩm:",
@@ -525,6 +527,8 @@ with tab_single:
                 )
             with col_link_btn:
                 do_crawl = st.button("⚡ LẤY TÊN & BỘ 4-5 ẢNH", key="btn_crawl_product_url", type="primary", use_container_width=True)
+            with col_create_top:
+                create_btn_top = st.button("🚀 BẮT ĐẦU TẠO VIDEO NGAY (Không cần cuộn)", key="btn_create_video_top", type="primary", use_container_width=True)
 
             auto_flow_after_crawl = st.checkbox(
                 "🚀 Tự động chuyển bộ 4-5 ảnh qua Flow AI tạo ảnh 'Kiểu PRO' ngay sau khi lấy link (Chế độ Full Tự Động)",
@@ -984,7 +988,7 @@ with tab_single:
                     st.caption("*(Copy ảnh từ Shopee/Facebook rồi bấm nút trên để dán)*")
 
             st.markdown("<div style='height: 4px;'></div>", unsafe_allow_html=True)
-            create_btn_top = st.button("🚀 BẮT ĐẦU TẠO VIDEO NGAY (Không cần cuộn)", key="btn_create_video_top", type="primary", use_container_width=True)
+            create_btn_mid = st.button("🚀 BẮT ĐẦU TẠO VIDEO (1-Click)", key="btn_create_video_mid", type="primary", use_container_width=True)
 
         # TỰ ĐỘNG NHẬN DIỆN VÀ CẬP NHẬT KỊCH BẢN KHI ĐỔI TÊN SẢN PHẨM MỚI
         curr_prod_name = prod_name.strip()
@@ -1337,7 +1341,7 @@ with tab_single:
                 selected_framing = "crop"
 
         create_btn_bottom = st.button("✨ BẮT ĐẦU TẠO VIDEO (1080x1920)", key="btn_create_video_bottom")
-        create_btn = create_btn_top or create_btn_bottom
+        create_btn = create_btn_top or create_btn_mid or create_btn_bottom
 
     with col_preview:
         st.markdown("#### 4. Xem Trước & Tải Video")
