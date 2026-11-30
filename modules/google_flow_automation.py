@@ -6,7 +6,7 @@ import subprocess
 from datetime import datetime
 
 from PIL import Image
-from modules.image_enhancer import compose_3_pro_prompts, enhance_and_uniquify_image
+from modules.image_enhancer import compose_3_pro_prompts, compose_5_pro_prompts, enhance_and_uniquify_image
 
 try:
     from playwright.sync_api import sync_playwright
@@ -212,17 +212,32 @@ def generate_3_images_from_google_flow(
     image_paths: list[str],
     product_name: str,
     channel: str = "",
-    timeout_per_image: int = 45,
+    timeout_per_image: int = 40,
     progress_callback=None
 ) -> list[str]:
+    """Tương thích ngược: tự động tạo bộ 4-5 ảnh (hoặc tối đa số ảnh truyền vào)"""
+    target = len(image_paths) if len(image_paths) >= 4 else 5
+    return generate_batch_images_from_google_flow(
+        image_paths, product_name, channel, timeout_per_image, progress_callback, max_images=target
+    )
+
+
+def generate_batch_images_from_google_flow(
+    image_paths: list[str],
+    product_name: str,
+    channel: str = "",
+    timeout_per_image: int = 40,
+    progress_callback=None,
+    max_images: int = 5
+) -> list[str]:
     """
-    Tự động hóa toàn bộ quy trình:
-    1. Lấy 3 ảnh sản phẩm Shopee hiện có (Hero, Action, Result).
-    2. Gửi từng ảnh cùng 3 câu lệnh Prompt 'Kiểu PRO' vào Google Flow (ImageFX).
-    3. Trích xuất 3 ảnh quảng cáo 9:16 mới tạo siêu đẹp từ Google Flow.
-    4. Cơ chế tự động bảo vệ (Fail-safe): Nếu Google Flow gặp sự cố hoặc timeout,
-       hệ thống sẽ tự động chuyển sang chế độ làm mới & đổi mã độc quyền (enhance_and_uniquify_image),
-       đảm bảo 100% luôn trả về đủ bộ 3 ảnh độc quyền tuyệt đẹp để tiếp tục kịch bản và video!
+    Tự động hóa toàn bộ quy trình cho bộ 4-5 ảnh quảng cáo:
+    1. Lấy bộ ảnh sản phẩm Shopee hiện có (tối ưu 4-5 ảnh).
+    2. Gửi từng ảnh cùng các câu lệnh Prompt 'Kiểu PRO' vào Google Flow (flow.google.com).
+    3. Trích xuất các ảnh quảng cáo 9:16 mới tạo siêu đẹp từ Google Flow.
+    4. Cơ chế tự động bảo vệ (Fail-safe): Nếu ảnh nào gặp sự cố, hệ thống tự động
+       chuyển sang chế độ làm mới & đổi mã độc quyền (enhance_and_uniquify_image),
+       đảm bảo 100% luôn trả về đủ bộ ảnh độc quyền tuyệt đẹp để tiếp tục kịch bản và video!
     """
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "google_flow_profile")
@@ -230,25 +245,27 @@ def generate_3_images_from_google_flow(
     if not os.path.exists(chrome_exe):
         chrome_exe = r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
 
-    prompts = compose_3_pro_prompts(product_name, channel)
-
-    # Đảm bảo có đủ 3 đường dẫn ảnh đầu vào
     valid_paths = [p for p in image_paths if p and os.path.exists(p)]
     if not valid_paths:
         return []
     
-    while len(valid_paths) < 3:
-        valid_paths.append(valid_paths[-1])
-    
-    valid_paths = valid_paths[:3]
+    target_count = min(len(valid_paths), max_images)
+    if target_count < 3:
+        while len(valid_paths) < 3:
+            valid_paths.append(valid_paths[-1])
+        target_count = 3
+    else:
+        valid_paths = valid_paths[:target_count]
+
+    prompts = compose_5_pro_prompts(product_name, channel, count=target_count)
+
     output_results = []
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    # Kiểm tra xem có thể mở Chrome qua Playwright không
     can_use_browser = PLAYWRIGHT_AVAILABLE and sync_playwright is not None and is_google_flow_logged_in()
 
     if can_use_browser:
-        print("[Google Flow Batch] Khởi động trình duyệt Google Flow để tạo bộ 3 ảnh 'Kiểu PRO'...")
+        print(f"[Google Flow Batch] Khởi động trình duyệt Google Flow để tạo bộ {target_count} ảnh 'Kiểu PRO'...")
         with sync_playwright() as p:
             _clean_zombie_chrome(profile_dir)
             launch_args = {
@@ -323,8 +340,8 @@ def generate_3_images_from_google_flow(
                     except Exception as e_rat:
                         print(f"[Google Flow Batch] Thiết lập tỷ lệ: {e_rat}")
 
-                    # 3. Lần lượt tạo 3 ảnh
-                    for idx in range(3):
+                    # 3. Lần lượt tạo từng ảnh
+                    for idx in range(target_count):
                         sc_prompt = prompts[idx].get("flow_prompt") or prompts[idx]["desc"]
                         sc_input_path = valid_paths[idx]
                         sc_title = prompts[idx]["title"]
@@ -332,15 +349,14 @@ def generate_3_images_from_google_flow(
 
                         if progress_callback:
                             try:
-                                progress_callback(idx + 1, 3, f"Đang tạo ảnh {idx+1}/3: {sc_title}")
+                                progress_callback(idx + 1, target_count, f"Đang tạo ảnh {idx+1}/{target_count}: {sc_title}")
                             except Exception:
                                 pass
 
-                        print(f"\n[Google Flow Batch] --- Đang xử lý ảnh {idx+1}/3 ({sc_title}) ---")
+                        print(f"\n[Google Flow Batch] --- Đang xử lý ảnh {idx+1}/{target_count} ({sc_title}) ---")
                         success_for_this_scene = False
 
                         try:
-                            # Tìm ô nhập prompt trên Flow
                             prompt_input = None
                             selectors = [
                                 "div[aria-label*='Bạn muốn tạo những gì' i]",
@@ -358,7 +374,6 @@ def generate_3_images_from_google_flow(
                                 prompt_input.fill(sc_prompt)
                                 time.sleep(1)
 
-                                # Đếm số lượng ảnh trước khi bấm
                                 prev_count = page.locator("img[alt*='Ô hiển thị hình ảnh' i], img[src*='/asb/']").count()
 
                                 btn_gen = page.locator("button[aria-label*='Bắt đầu tạo' i], button:has-text('arrow_forward')").first
@@ -383,7 +398,6 @@ def generate_3_images_from_google_flow(
                                     if new_img:
                                         time.sleep(2)
                                         new_img.screenshot(path=sc_out_path)
-                                        # Nâng cấp độ phân giải Lanczos chuẩn video dọc
                                         try:
                                             pil_im = Image.open(sc_out_path)
                                             w_curr, h_curr = pil_im.size
@@ -399,13 +413,13 @@ def generate_3_images_from_google_flow(
                         except Exception as scene_err:
                             print(f"[Google Flow Batch] Lỗi xử lý ảnh {idx+1}: {scene_err}")
 
-                        # Cơ chế bảo vệ Fallback nếu cảnh này chưa tạo được từ Flow
+                        # Fallback nếu cần
                         if not success_for_this_scene or not os.path.exists(sc_out_path):
                             print(f"[Google Flow Batch] Kích hoạt chế độ bảo vệ độc quyền cho ảnh {idx+1}...")
                             try:
                                 pil_in = Image.open(sc_input_path)
-                                style_name = "cinematic_warm" if idx == 0 else ("studio_clean" if idx == 1 else "high_contrast")
-                                enh_img = enhance_and_uniquify_image(pil_in, style=style_name)
+                                styles = ["cinematic_warm", "studio_clean", "high_contrast", "cinematic_warm", "studio_clean"]
+                                enh_img = enhance_and_uniquify_image(pil_in, style=styles[idx % len(styles)])
                                 enh_img.save(sc_out_path, format="PNG")
                                 success_for_this_scene = True
                             except Exception as fb_err:
@@ -420,15 +434,14 @@ def generate_3_images_from_google_flow(
                     except Exception:
                         pass
 
-    # Nếu không thể dùng trình duyệt hoặc còn thiếu ảnh -> Áp dụng bộ lọc độc quyền bảo vệ toàn diện
-    if len(output_results) < 3:
-        print("[Google Flow Batch] Hoàn tất bộ 3 ảnh độc quyền qua cơ chế bảo vệ Studio...")
-        styles = ["cinematic_warm", "studio_clean", "high_contrast"]
-        for idx in range(len(output_results), 3):
+    if len(output_results) < target_count:
+        print(f"[Google Flow Batch] Hoàn tất bộ {target_count} ảnh độc quyền qua cơ chế bảo vệ Studio...")
+        styles = ["cinematic_warm", "studio_clean", "high_contrast", "cinematic_warm", "studio_clean"]
+        for idx in range(len(output_results), target_count):
             sc_out_path = os.path.join(DIRS["temp"], f"flow_ai_batch_{timestamp}_{idx+1}.png")
             try:
                 pil_in = Image.open(valid_paths[idx])
-                enh_img = enhance_and_uniquify_image(pil_in, style=styles[idx % 3])
+                enh_img = enhance_and_uniquify_image(pil_in, style=styles[idx % len(styles)])
                 enh_img.save(sc_out_path, format="PNG")
                 output_results.append(sc_out_path)
             except Exception as e_fb:

@@ -42,14 +42,14 @@ def clean_product_title(title: str) -> str:
     title = re.sub(r'\s+', ' ', title).strip()
     return title
 
-def search_high_res_product_images(query: str, max_results: int = 3) -> list[str]:
+def search_high_res_product_images(query: str, max_results: int = 8) -> list[str]:
     """Tìm kiếm ảnh sản phẩm chất lượng cao (1024x1024+) bằng công cụ tìm kiếm hình ảnh đa tầng"""
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
     }
     clean_query = query.strip()
-    url = f"https://www.bing.com/images/async?q={clean_query}&first=1&count=12&scenario=ImageBasicHover&datsrc=N_I&layout=RowBased&mmasync=1"
+    url = f"https://www.bing.com/images/async?q={clean_query}&first=1&count=16&scenario=ImageBasicHover&datsrc=N_I&layout=RowBased&mmasync=1"
     try:
         res = requests.get(url, headers=headers, timeout=6)
         img_urls = re.findall(r'murl&quot;:&quot;(https?://[^&]+)&quot;', res.text)
@@ -65,8 +65,8 @@ def search_high_res_product_images(query: str, max_results: int = 3) -> list[str
     except Exception:
         return []
 
-def download_and_validate_images(image_urls: list[str], max_images: int = 3) -> tuple[list[Image.Image], list[str]]:
-    """Tải và xác thực ảnh chất lượng cao, lọc bỏ icon, ảnh lỗi"""
+def download_and_validate_images(image_urls: list[str], max_images: int = 5) -> tuple[list[Image.Image], list[str]]:
+    """Tải và xác thực ảnh chất lượng cao (4-5 ảnh), lọc bỏ icon, ảnh lỗi"""
     valid_images = []
     valid_urls = []
     session = requests.Session()
@@ -248,11 +248,11 @@ def extract_from_tiktok_input(raw_input: str) -> tuple[str, list[str]]:
 
     return title, img_urls
 
-def fetch_product_info_from_url(raw_input: str, max_images: int = 3) -> dict:
+def fetch_product_info_from_url(raw_input: str, max_images: int = 5) -> dict:
     """
     Truy cập link hoặc văn bản chia sẻ sản phẩm (Shopee, TikTok Shop hoặc Web bất kỳ):
     - Tự động nhận diện Tên sản phẩm chính xác
-    - Tự động tải về 3 ảnh sản phẩm đẹp, chất lượng cao nhất dưới dạng PIL Image
+    - Tự động tải về bộ 4-5 ảnh sản phẩm đẹp, chất lượng cao nhất dưới dạng PIL Image
     """
     raw_input = raw_input.strip()
     if not raw_input:

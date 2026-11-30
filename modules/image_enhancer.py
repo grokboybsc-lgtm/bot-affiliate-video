@@ -255,12 +255,19 @@ CRITICAL REQUIREMENTS:
 
 
 def compose_3_pro_prompts(product_name: str, channel: str = "") -> list[dict]:
+    """Tương thích ngược: lấy 3 phân cảnh đầu tiên"""
+    return compose_5_pro_prompts(product_name, channel, count=3)
+
+
+def compose_5_pro_prompts(product_name: str, channel: str = "", count: int = 5) -> list[dict]:
     """
-    Sinh trọn bộ 3 câu lệnh 'Kiểu PRO' tương ứng với 3 ảnh Shopee:
+    Sinh trọn bộ 4-5 câu lệnh 'Kiểu PRO' tương ứng với bộ ảnh:
     - Ảnh 1: Hero Macro Shot (Cận cảnh sang trọng 9:16)
-    - Ảnh 2: Action / Function Context (Bối cảnh công năng sinh động 9:16)
-    - Ảnh 3: Pristine Result Shot (Thành quả hoàn mỹ sáng bóng 9:16)
-    Cả 3 đều giữ nguyên 100% sản phẩm gốc, xóa sạch logo sàn/watermark, xuất ảnh dọc 9:16 TikTok.
+    - Ảnh 2: Detail Texture Shot (Chi tiết chất liệu & bao bì sắc nét 9:16)
+    - Ảnh 3: Action / Function Context (Bối cảnh công năng sinh động 9:16)
+    - Ảnh 4: Lifestyle Ambiance (Góc nhìn phong cách sống đời thực 9:16)
+    - Ảnh 5: Pristine Result Shot (Thành quả hoàn mỹ sáng bóng 9:16)
+    Cả 5 đều giữ nguyên 100% sản phẩm gốc, xóa sạch logo sàn/watermark, xuất ảnh dọc 9:16 TikTok.
     """
     clean_name = product_name.strip() if product_name else "Sản phẩm"
     clean_ch = channel.strip() if channel else "Đồ gia dụng"
@@ -275,22 +282,37 @@ def compose_3_pro_prompts(product_name: str, channel: str = "") -> list[dict]:
         },
         {
             "id": 2,
-            "title": "⚡ Cảnh 2: Bối Cảnh Công Năng Thực Tế (Action Context 9:16)",
-            "desc": "Không gian sinh động thể hiện rõ công năng và giá trị thiết thực của sản phẩm",
-            "env_vi": "Không gian nội thất cao cấp chân thực phù hợp với công dụng sản phẩm (gian bếp hiện đại hoặc phòng tắm sang trọng), bối cảnh sống động tự nhiên, không gian có chiều sâu và ấm cúng.",
-            "env_en": "High-end authentic interior setting fitting the product's daily purpose (modern luxury kitchen or stylish living space), vivid realistic context, warm ambient lighting with shallow depth of field."
+            "title": "🔍 Cảnh 2: Chi Tiết Chất Liệu & Bao Bì (Detail Shot 9:16)",
+            "desc": "Cận cảnh góc cạnh tinh xảo, chất liệu cao cấp và nhãn mác sắc nét",
+            "env_vi": "Góc máy cận cảnh chi tiết chất liệu, bao bì sắc sảo, bề mặt phản xạ ánh sáng cao cấp, tôn vinh độ tinh xảo và hoàn thiện vượt trội của sản phẩm.",
+            "env_en": "Extreme macro detail shot focusing on premium material texture, sharp packaging labels, subtle reflective highlights emphasizing superior craftsmanship."
         },
         {
             "id": 3,
-            "title": "✨ Cảnh 3: Thành Quả Hoàn Mỹ (Result Shot 9:16)",
+            "title": "⚡ Cảnh 3: Bối Cảnh Công Năng Thực Tế (Action Context 9:16)",
+            "desc": "Không gian sinh động thể hiện rõ công năng và giá trị thiết thực của sản phẩm",
+            "env_vi": "Không gian nội thất cao cấp chân thực phù hợp với công dụng sản phẩm (gian bếp hiện đại, phòng khách ấm cúng hoặc phòng tắm sang trọng), bối cảnh sống động tự nhiên, không gian có chiều sâu và ấm cúng.",
+            "env_en": "High-end authentic interior setting fitting the product's daily purpose (modern luxury kitchen or stylish living space), vivid realistic context, warm ambient lighting with shallow depth of field."
+        },
+        {
+            "id": 4,
+            "title": "🌿 Cảnh 4: Góc Nhìn Đời Sống (Lifestyle Ambiance 9:16)",
+            "desc": "Không gian đời sống phong cách tạp chí, hài hòa và gần gũi",
+            "env_vi": "Không gian phong cách sống hiện đại, ánh sáng tự nhiên dịu nhẹ chiếu qua rèm cửa, bố cục thẩm mỹ chuẩn tạp chí phong cách sống, mang lại cảm giác thân thuộc và đẳng cấp.",
+            "env_en": "Magazine-editorial lifestyle setting, warm ambient natural light streaming through windows, cozy and aesthetic arrangement elevating daily living."
+        },
+        {
+            "id": 5,
+            "title": "✨ Cảnh 5: Thành Quả Hoàn Mỹ (Result Shot 9:16)",
             "desc": "Bề mặt sáng bóng sạch tinh tươm phản chiếu ánh sáng sang trọng",
             "env_vi": "Bề mặt sáng bóng sạch tinh tươm như mới, phản chiếu ánh sáng ấm áp, sản phẩm đứng uy nghiêm ở vị trí trung tâm, toát lên sự đẳng cấp và thành quả vượt trội.",
             "env_en": "Spotless pristine sparkling clean surface reflecting warm ambient light, product standing proudly centered, magazine-worthy luxury commercial advertisement aesthetic."
         }
     ]
 
+    selected_scenes = scenes_def[:count]
     results = []
-    for sc in scenes_def:
+    for sc in selected_scenes:
         p_vi = f"""Hãy sử dụng hình ảnh sản phẩm tôi tải lên làm hình ảnh tham chiếu và TÁI TẠO thành một bức ảnh quảng cáo sản phẩm chuyên nghiệp, chất lượng cao cho: "{clean_name}".
 
 PHÂN CẢNH: {sc['title']}
