@@ -228,7 +228,9 @@ def generate_batch_images_from_google_flow(
     channel: str = "",
     timeout_per_image: int = 40,
     progress_callback=None,
-    max_images: int = 5
+    max_images: int = 5,
+    scene_offset: int = 0,
+    randomize_scenes: bool = False
 ) -> list[str]:
     """
     Tự động hóa toàn bộ quy trình cho bộ 4-5 ảnh quảng cáo:
@@ -257,7 +259,13 @@ def generate_batch_images_from_google_flow(
     else:
         valid_paths = valid_paths[:target_count]
 
-    prompts = compose_5_pro_prompts(product_name, channel, count=target_count)
+    prompts = compose_5_pro_prompts(
+        product_name,
+        channel,
+        count=target_count,
+        randomize=randomize_scenes,
+        offset=scene_offset
+    )
 
     output_results = []
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")

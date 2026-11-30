@@ -259,16 +259,49 @@ def compose_3_pro_prompts(product_name: str, channel: str = "") -> list[dict]:
     return compose_5_pro_prompts(product_name, channel, count=3)
 
 
-def compose_5_pro_prompts(product_name: str, channel: str = "", count: int = 5) -> list[dict]:
+def compose_5_pro_prompts(
+    product_name: str,
+    channel: str = "",
+    count: int = 5,
+    randomize: bool = False,
+    offset: int = 0
+) -> list[dict]:
     """
-    Sinh trọn bộ 4-5 câu lệnh 'Kiểu PRO' tương ứng với bộ ảnh:
-    - Ảnh 1: Hero Macro Shot (Cận cảnh sang trọng 9:16)
-    - Ảnh 2: Detail Texture Shot (Chi tiết chất liệu & bao bì sắc nét 9:16)
-    - Ảnh 3: Action / Function Context (Bối cảnh công năng sinh động 9:16)
-    - Ảnh 4: Lifestyle Ambiance (Góc nhìn phong cách sống đời thực 9:16)
-    - Ảnh 5: Pristine Result Shot (Thành quả hoàn mỹ sáng bóng 9:16)
-    Cả 5 đều giữ nguyên 100% sản phẩm gốc, xóa sạch logo sàn/watermark, xuất ảnh dọc 9:16 TikTok.
+    Sinh bộ câu lệnh 'Kiểu PRO' (mặc định 5 cảnh hoặc tùy chọn theo count,
+    hỗ trợ xoay vòng offset hoặc ngẫu nhiên randomize để không bao giờ bị lặp lại).
     """
+    return compose_all_pro_prompts(
+        product_name=product_name,
+        channel=channel,
+        count=count,
+        randomize=randomize,
+        offset=offset
+    )
+
+
+def compose_all_pro_prompts(
+    product_name: str,
+    channel: str = "",
+    count: int = 11,
+    randomize: bool = False,
+    offset: int = 0
+) -> list[dict]:
+    """
+    Sinh trọn bộ 11 câu lệnh 'Kiểu PRO' đa dạng góc nhìn, chống trùng lặp tuyệt đối:
+    1. 📸 Cận cảnh sang trọng (Hero Macro Shot 9:16)
+    2. 🔍 Chi tiết chất liệu & bao bì (Detail Texture Shot 9:16)
+    3. ⚡ Bối cảnh công năng thực tế (Action Context 9:16)
+    4. 🌿 Góc nhìn phong cách sống đời thực (Lifestyle Ambiance 9:16)
+    5. ✨ Thành quả hoàn mỹ sáng bóng (Pristine Result Shot 9:16)
+    6. 📦 Mở hộp & trọn bộ phụ kiện (Unboxing & Flatlay 9:16)
+    7. 🖐️ Trải nghiệm cầm nắm thực tế (In-Hand Ergonomics 9:16)
+    8. ⚖️ Đột phá tiện ích / Giải quyết nỗi đau (Problem Solver 9:16)
+    9. 💧 Bền bỉ & hiệu ứng năng động (Dynamic Splash & Mist 9:16)
+    10. 🏆 Bục trưng bày nghệ thuật Spotlight (Podium Showcase 9:16)
+    11. 🎁 Không khí quà tặng & ưu đãi đặc biệt (Gift Ready & Festive 9:16)
+    """
+    import random
+
     clean_name = product_name.strip() if product_name else "Sản phẩm"
     clean_ch = channel.strip() if channel else "Đồ gia dụng"
 
@@ -307,12 +340,68 @@ def compose_5_pro_prompts(product_name: str, channel: str = "", count: int = 5) 
             "desc": "Bề mặt sáng bóng sạch tinh tươm phản chiếu ánh sáng sang trọng",
             "env_vi": "Bề mặt sáng bóng sạch tinh tươm như mới, phản chiếu ánh sáng ấm áp, sản phẩm đứng uy nghiêm ở vị trí trung tâm, toát lên sự đẳng cấp và thành quả vượt trội.",
             "env_en": "Spotless pristine sparkling clean surface reflecting warm ambient light, product standing proudly centered, magazine-worthy luxury commercial advertisement aesthetic."
+        },
+        {
+            "id": 6,
+            "title": "📦 Cảnh 6: Mở Hộp & Trọn Bộ Phụ Kiện (Unboxing & Flatlay 9:16)",
+            "desc": "Góc chụp từ trên xuống (top-down flatlay), hộp mở sang trọng bày ngay ngắn trọn bộ phụ kiện cao cấp",
+            "env_vi": "Góc nhìn từ trên cao xuống (top-down flatlay), sản phẩm đặt cạnh hộp bao bì mở tinh xảo cùng toàn bộ phụ kiện kèm theo được sắp xếp ngăn nắp, bề mặt gỗ sồi sáng màu hoặc vải linen mộc mạc, tạo cảm giác đập hộp nguyên seal thỏa mãn thị giác.",
+            "env_en": "Top-down flatlay layout, product placed alongside its open luxury unboxing packaging and neatly organized accessories on a minimalist textured linen and light wood surface, satisfying premium unboxing presentation."
+        },
+        {
+            "id": 7,
+            "title": "🖐️ Cảnh 7: Trải Nghiệm Cầm Nắm Thực Tế (In-Hand Ergonomics 9:16)",
+            "desc": "Bàn tay thanh lịch cầm hoặc chạm nhẹ vào sản phẩm thể hiện kích thước và độ vừa vặn tinh tế",
+            "env_vi": "Bàn tay người mẫu thanh lịch chăm chút nhẹ nhàng cầm sản phẩm hoặc thao tác bấm nút êm ái, bối cảnh studio mờ ảo phía sau, thể hiện rõ tỷ lệ kích thước thực tế nhỏ gọn, sự đầm tay và công thái học tuyệt hảo.",
+            "env_en": "An elegant manicured hand naturally holding the product or interacting with its tactile controls, soft blurred studio backdrop, highlighting realistic scale, compact ergonomics, and comfortable grip."
+        },
+        {
+            "id": 8,
+            "title": "⚖️ Cảnh 8: Đột Phá Tiện Ích / Giải Quyết Nỗi Đau (Problem Solver 9:16)",
+            "desc": "Bối cảnh làm nổi bật sự tiện lợi vượt trội, xóa tan mọi rắc rối thường ngày",
+            "env_vi": "Bối cảnh sinh hoạt hiện đại thể hiện giải pháp đột phá: mọi góc phòng ngăn nắp, sạch bóng và tinh tươm nhờ sản phẩm, mang lại cảm giác thảnh thơi, tiết kiệm 90% thời gian và giải phóng sức lao động.",
+            "env_en": "Dynamic everyday setting emphasizing instant problem-solving efficiency, clutter-free pristine environment proving that the product saves time and eliminates everyday frustration."
+        },
+        {
+            "id": 9,
+            "title": "💧 Cảnh 9: Bền Bỉ & Hiệu Ứng Năng Động (Dynamic Splash & Mist 9:16)",
+            "desc": "Hiệu ứng giọt nước bắn tung tóe hoặc hơi sương vi mô làm bật sức mạnh và độ bền bỉ",
+            "env_vi": "Hiệu ứng giọt nước li ti bắn tung tóe nghệ thuật (high-speed water splash) hoặc làn sương khói mờ ảo lướt quanh thân máy, ánh sáng phản xạ rực rỡ góc cạnh, khẳng định sự bền bỉ, công năng mạnh mẽ và khả năng kháng nước đỉnh cao.",
+            "env_en": "Artistic high-speed water splash droplets or swirling micro-vapor mist surrounding the product, dramatic rim lighting catching every polished angle, showcasing extreme durability and powerful performance."
+        },
+        {
+            "id": 10,
+            "title": "🏆 Cảnh 10: Bục Trưng Bày Spotlight (Podium Showcase 9:16)",
+            "desc": "Sản phẩm tỏa sáng trên bục danh dự hình khối với ánh đèn sân khấu nghệ thuật",
+            "env_vi": "Bục trưng bày hình học kiến trúc (geometric architectural podium) với luồng ánh sáng spotlight tập trung rọi từ trên đỉnh, hậu cảnh uốn lượn sang trọng với dải đèn LED ấm, tôn vinh sản phẩm như một kiệt tác thiết kế đạt giải thưởng quốc tế.",
+            "env_en": "Architectural geometric podium illuminated by a dramatic downward spotlight, subtle warm ambient rim glow, luxury modern gallery backdrop, presenting the product as an award-winning design masterpiece."
+        },
+        {
+            "id": 11,
+            "title": "🎁 Cảnh 11: Không Khí Quà Tặng & Ưu Đãi Đặc Biệt (Gift Ready & Festive 9:16)",
+            "desc": "Bối cảnh ấm cúng với ruy băng, hộp quà tinh tế, hoàn hảo cho dịp tặng quà và săn sale",
+            "env_vi": "Bối cảnh ấm áp lung linh với điểm xuyết dải ruy băng lụa cao cấp, hộp quà thắt nơ tinh tế và ánh đèn bokeh mờ ảo phía xa, định vị sản phẩm là món quà sang trọng, ý nghĩa và đáng sở hữu nhất mùa mua sắm.",
+            "env_en": "Warm aesthetic festive ambiance with delicate silk ribbon accents, elegant bow-tied gift box, and soft glowing bokeh lights in background, portraying the product as an exquisite, premium gift-ready essential."
         }
     ]
 
-    selected_scenes = scenes_def[:count]
+    total_scenes = len(scenes_def)
+    target_count = min(count, total_scenes)
+
+    if randomize:
+        selected_scenes = random.sample(scenes_def, target_count)
+    elif offset > 0:
+        eff_offset = offset % total_scenes
+        rotated = scenes_def[eff_offset:] + scenes_def[:eff_offset]
+        selected_scenes = rotated[:target_count]
+    else:
+        selected_scenes = scenes_def[:target_count]
+
     results = []
     for sc in selected_scenes:
+        has_hand = "bàn tay" in sc["env_vi"].lower() or sc["id"] == 7
+        comp_rule = "- Bàn tay người mẫu thanh lịch tương tác tự nhiên với sản phẩm, không lộ mặt, bối cảnh studio mờ ảo." if has_hand else "- Chỉ có sản phẩm và bối cảnh phù hợp. Không có người, nhân vật xung quanh."
+
         p_vi = f"""Hãy sử dụng hình ảnh sản phẩm tôi tải lên làm hình ảnh tham chiếu và TÁI TẠO thành một bức ảnh quảng cáo sản phẩm chuyên nghiệp, chất lượng cao cho: "{clean_name}".
 
 PHÂN CẢNH: {sc['title']}
@@ -342,12 +431,11 @@ YÊU CẦU QUAN TRỌNG:
 - Tạo cảm giác như ảnh được chụp bởi nhiếp ảnh gia quảng cáo chuyên nghiệp.
 
 4. BỐ CỤC:
-- Chỉ có sản phẩm và bối cảnh phù hợp.
-- Không có người, bàn tay hoặc nhân vật.
+{comp_rule}
 - Không có chữ, tiêu đề, slogan hoặc thông tin bán hàng.
 - Không chia khung, không ghép nhiều ảnh.
 - Không tạo ảnh dạng poster hoặc banner.
-- Sản phẩm nằm ở vị trí trung tâm, chiếm khoảng 70–80% khung hình.
+- Sản phẩm nằm ở vị trí trung tâm, chiếm tỷ lệ lớn khung hình.
 
 5. ĐẦU RA:
 - Một ảnh duy nhất.
@@ -355,6 +443,8 @@ YÊU CẦU QUAN TRỌNG:
 - Độ phân giải cao, sạch sẽ, chân thực, chuyên nghiệp.
 
 Hãy sáng tạo bối cảnh mới phù hợp với công dụng sản phẩm, nhưng tuyệt đối không làm thay đổi bản thân sản phẩm."""
+
+        comp_rule_en = "An elegant hand interacting with product, soft blurred backdrop, no faces." if has_hand else "Product and fitting background only. No humans, no background characters."
 
         p_en = f"""Use the uploaded product photo as the strict visual reference and recreate it into a high-end, professional commercial product advertisement photograph for: "{clean_name}".
 
@@ -364,10 +454,10 @@ CRITICAL REQUIREMENTS:
 1. PRESERVE THE ORIGINAL PRODUCT: Keep exact shape, structure, color, material, labels, and realistic proportions of the original product. Do not alter design or identity.
 2. COMPLETELY REMOVE: Seller/shop logos, watermarks, phone numbers, promo badges, discount stickers, voucher frames, and banner graphics.
 3. NEW PREMIUM ENVIRONMENT: {sc['env_en']} Professional studio lighting with subtle natural contact shadows, photorealistic 8k, shot on 50mm f/1.8 lens.
-4. COMPOSITION: Product centered occupying 70-80% of vertical frame. No humans, no hands, no overlay text, clean single frame.
+4. COMPOSITION: {comp_rule_en} Product centered occupying prominent area. No overlay text, clean single frame.
 5. OUTPUT: Single photorealistic image, vertical 9:16 aspect ratio (TikTok/Reels format). --ar 9:16"""
 
-        flow_p = f"Ảnh quảng cáo sản phẩm thương mại cho: {clean_name}. {sc['desc']}. Bối cảnh: {sc['env_vi']} Sản phẩm nổi bật ở trung tâm, không có người, không có chữ, ánh sáng studio, photorealistic 8k, tỷ lệ 9:16"
+        flow_p = f"Ảnh quảng cáo sản phẩm thương mại cho: {clean_name}. {sc['desc']}. Bối cảnh: {sc['env_vi']} Sản phẩm nổi bật ở trung tâm, không có chữ, ánh sáng studio, photorealistic 8k, tỷ lệ 9:16"
 
         results.append({
             "id": sc["id"],

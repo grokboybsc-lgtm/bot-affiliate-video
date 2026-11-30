@@ -50,7 +50,8 @@ from modules.image_enhancer import (
     enhance_and_uniquify_image,
     compose_pro_image_prompt,
     compose_3_pro_prompts,
-    compose_5_pro_prompts
+    compose_5_pro_prompts,
+    compose_all_pro_prompts
 )
 from modules.google_flow_automation import (
     is_google_flow_logged_in,
@@ -565,7 +566,8 @@ with tab_single:
                                     image_paths=tmp_crawl_files,
                                     product_name=c_title,
                                     channel=clean_channel_name,
-                                    max_images=len(tmp_crawl_files)
+                                    max_images=len(tmp_crawl_files),
+                                    scene_offset=st.session_state.get("scene_offset", 0)
                                 )
                                 if out_batch:
                                     new_imgs_flow = [Image.open(p) for p in out_batch if os.path.exists(p)]
@@ -619,26 +621,42 @@ with tab_single:
                             st.markdown("<a href='https://www.canva.com/' target='_blank' style='display: block; text-align: center; background: #7c3aed; color: white; padding: 6px 4px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 0.8rem;'>👉 Canva AI ↗</a>", unsafe_allow_html=True)
 
                         curr_n = st.session_state.get("input_prod_name", "").strip() or prod_name.strip()
-                        pro_5_list = compose_5_pro_prompts(curr_n, clean_channel_name, count=5)
+                        all_11_pro_list = compose_all_pro_prompts(curr_n, clean_channel_name, count=11)
+
+                        col_scene_shift1, col_scene_shift2 = st.columns([1.8, 1.2])
+                        with col_scene_shift1:
+                            st.caption("💡 **Kho 11 Cảnh 'Kiểu PRO' Chống Trùng Lặp:** Chọn tab để lấy câu lệnh:")
+                        with col_scene_shift2:
+                            if st.button("🎲 Đổi 5 Cảnh Khác", key="btn_shift_scenes", use_container_width=True, help="Xoay vòng sang 5 phân cảnh khác để làm nhiều video cùng sản phẩm mà không bị trùng lặp!"):
+                                st.session_state["scene_offset"] = (st.session_state.get("scene_offset", 0) + 5) % 11
+                                st.toast(f"🔄 Đã xoay góc cảnh sang nhóm phân cảnh mới (Offset: {st.session_state['scene_offset']})!", icon="🎲")
+                                st.rerun()
 
                         tab_mode_pro, tab_mode_scenes = st.tabs([
-                            "👑 Trọn Bộ 5 Prompt 'Kiểu PRO' (9:16 Dọc)",
+                            "👑 Trọn Bộ 11 Prompt 'Kiểu PRO' (9:16 Dọc)",
                             "🎬 5 Phân Cảnh Studio (Chi Tiết)"
                         ])
 
                         with tab_mode_pro:
-                            st.caption("💡 **Bộ 5 câu lệnh 'Kiểu PRO':** Giữ nguyên 100% sản phẩm gốc từ ảnh tham chiếu, xóa sạch logo shop/watermark, xuất ảnh dọc 9:16 cho TikTok/Reels.")
-                            tab_p1, tab_p2, tab_p3, tab_p4, tab_p5 = st.tabs([
-                                "📸 Cảnh 1: Cận Cảnh (Hero)",
-                                "🔍 Cảnh 2: Chi Tiết (Detail)",
-                                "⚡ Cảnh 3: Công Năng (Action)",
-                                "🌿 Cảnh 4: Đời Sống (Lifestyle)",
-                                "✨ Cảnh 5: Thành Quả (Result)"
-                            ])
-                            for sc_i, sc_tab in enumerate([tab_p1, tab_p2, tab_p3, tab_p4, tab_p5]):
+                            st.caption("💡 **Kho 11 câu lệnh 'Kiểu PRO':** Giữ nguyên 100% sản phẩm gốc, xóa sạch logo sàn/watermark, xuất ảnh dọc 9:16 cho TikTok/Reels.")
+                            tab_p_names = [
+                                "📸 1. Cận Cảnh",
+                                "🔍 2. Chi Tiết",
+                                "⚡ 3. Công Năng",
+                                "🌿 4. Đời Sống",
+                                "✨ 5. Thành Quả",
+                                "📦 6. Mở Hộp",
+                                "🖐️ 7. Cầm Nắm",
+                                "⚖️ 8. Tiện Ích",
+                                "💧 9. Bền Bỉ",
+                                "🏆 10. Bục Trưng Bày",
+                                "🎁 11. Quà Tặng"
+                            ]
+                            p_tabs = st.tabs(tab_p_names)
+                            for sc_i, sc_tab in enumerate(p_tabs):
                                 with sc_tab:
-                                    if sc_i < len(pro_5_list):
-                                        p_data = pro_5_list[sc_i]
+                                    if sc_i < len(all_11_pro_list):
+                                        p_data = all_11_pro_list[sc_i]
                                         st.markdown(f"**{p_data['title']}** — *{p_data['desc']}*")
                                         sub_vi, sub_en = st.tabs(["🇻🇳 Tiếng Việt (ChatGPT / Google Flow - Mặc định ⭐)", "🇺🇸 Tiếng Anh (Midjourney / Flux)"])
                                         with sub_vi:
@@ -680,7 +698,8 @@ with tab_single:
                                             image_paths=temp_inputs,
                                             product_name=curr_n,
                                             channel=clean_channel_name,
-                                            max_images=len(temp_inputs)
+                                            max_images=len(temp_inputs),
+                                            scene_offset=st.session_state.get("scene_offset", 0)
                                         )
                                     
                                     new_flow_pils = []
@@ -760,16 +779,25 @@ with tab_single:
                             st.markdown(f"**Ảnh hiện có trong studio ({len(st.session_state['pasted_images'])} ảnh) - {'🛡️ Đã bảo vệ độc quyền 100%' if is_uniq else '⚠️ Ảnh gốc sàn TMĐT'}:**")
                             display_count = min(len(st.session_state["pasted_images"]), 5)
                             p_cols = st.columns(display_count)
-                            scene_labels = [
-                                "📸 Cảnh 1: Cận Cảnh (Hero)",
-                                "🔍 Cảnh 2: Chi Tiết (Detail)",
-                                "⚡ Cảnh 3: Công Năng (Action)",
-                                "🌿 Cảnh 4: Đời Sống (Lifestyle)",
-                                "✨ Cảnh 5: Thành Quả (Result)"
+                            all_scene_labels = [
+                                "📸 Cảnh 1: Cận Cảnh",
+                                "🔍 Cảnh 2: Chi Tiết",
+                                "⚡ Cảnh 3: Công Năng",
+                                "🌿 Cảnh 4: Đời Sống",
+                                "✨ Cảnh 5: Thành Quả",
+                                "📦 Cảnh 6: Mở Hộp",
+                                "🖐️ Cảnh 7: Cầm Nắm",
+                                "⚖️ Cảnh 8: Tiện Ích",
+                                "💧 Cảnh 9: Năng Động",
+                                "🏆 Cảnh 10: Spotlight",
+                                "🎁 Cảnh 11: Quà Tặng"
                             ]
+                            eff_off = st.session_state.get("scene_offset", 0) % len(all_scene_labels)
+                            active_labels = (all_scene_labels[eff_off:] + all_scene_labels[:eff_off])[:5]
+
                             for idx_p, img_p in enumerate(st.session_state["pasted_images"][:5]):
                                 with p_cols[idx_p % display_count]:
-                                    cap = scene_labels[idx_p] if (is_uniq and idx_p < len(scene_labels)) else f"Ảnh Shopee {idx_p+1}"
+                                    cap = active_labels[idx_p] if (is_uniq and idx_p < len(active_labels)) else f"Ảnh {idx_p+1}"
                                     st.image(img_p, caption=cap, width='stretch')
 
                 with tab_step2_quick:
