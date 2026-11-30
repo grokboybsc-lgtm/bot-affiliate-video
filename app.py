@@ -138,6 +138,28 @@ def get_image_hash(img):
 
 # SIDEBAR: Quản lý kênh và giọng đọc
 with st.sidebar:
+    with st.expander("📲 Kết Nối Điện Thoại (4G / Wi-Fi)", expanded=False):
+        st.markdown("**📶 1. Ở Cùng Nhà (Mạng Wi-Fi - Khuyên dùng):**")
+        st.code("http://192.168.0.101:8501", language="text")
+        st.caption("👉 Link cố định vĩnh viễn, mở điện thoại gõ vào là dùng ngay, cực mượt!")
+        
+        st.markdown("---")
+        st.markdown("**🌐 2. Dùng 4G / Ra Ngoài Đường:**")
+        online_url_file = os.path.join(DIRS.get("base", "."), "current_online_url.txt")
+        live_url = ""
+        if os.path.exists(online_url_file):
+            try:
+                with open(online_url_file, "r", encoding="utf-8") as uf:
+                    live_url = uf.read().strip()
+            except Exception:
+                live_url = ""
+        
+        if live_url:
+            st.success(f"🟢 **Link 4G hôm nay:**\n[{live_url}]({live_url})")
+            st.caption("Quét ảnh mã QR `qr_code_online.png` hoặc bấm link trên.")
+        else:
+            st.info("💡 **Muốn dùng 4G ngoài đường?**\nHãy mở file `CHAY_ONLINE_4G.bat` trên máy tính để tạo đường link và mã QR mới cho hôm nay nhé!\n\n*(Lưu ý: Link 4G tự động đổi mới mỗi ngày để bảo mật, không dùng lại link cũ hôm qua)*")
+
     st.markdown("### 📱 Quản Lý Đa Kênh MXH")
     with st.expander("🌐 Kết Nối Đa Tài Khoản TikTok & Facebook", expanded=True):
         tab_soc_tt, tab_soc_fb = st.tabs(["🎵 TikTok (Đa Kênh)", "📘 Facebook (Fanpage)"])

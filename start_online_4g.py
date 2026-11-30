@@ -82,6 +82,13 @@ def main():
         print("✅ Đã tải xong Cloudflare Tunnel!")
 
     # 3. Khởi động Cloudflare Tunnel
+    # Tắt các tiến trình cloudflared cũ nếu có để tránh kẹt cổng hoặc treo pipe
+    if os.name == 'nt':
+        try:
+            subprocess.run(["taskkill", "/F", "/IM", "cloudflared.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+
     print("🚀 Đang thiết lập đường hầm bảo mật Cloudflare...")
     cf_proc = subprocess.Popen(
         [cloudflared_exe, "tunnel", "--url", "http://127.0.0.1:8501"],
@@ -117,6 +124,14 @@ def main():
     drain_thread = threading.Thread(target=drain_cloudflared_stdout, args=(cf_proc, log_file_path), daemon=True)
     drain_thread.start()
 
+    # Lưu URL vào file để Studio nhận diện trạng thái online
+    url_file_path = os.path.join(base_dir, "current_online_url.txt")
+    try:
+        with open(url_file_path, "w", encoding="utf-8") as f:
+            f.write(tunnel_url.strip())
+    except Exception:
+        pass
+
     # Tự động copy link vào Clipboard của máy tính
     copy_to_clipboard(tunnel_url)
 
@@ -143,13 +158,16 @@ def main():
     print("=" * 72)
     print("      🎉 KẾT NỐI ONLINE THÀNH CÔNG! BẠN CÓ THỂ ĐIỀU KHIỂN TỪ ĐIỆN THOẠI")
     print("=" * 72)
-    print(f"\n1️⃣ 👉 LINK DÙNG 4G / NGOÀI ĐƯỜNG (ĐÃ TỰ COPY VÀO BỘ NHỚ TẠM):")
+    print(f"\n1️⃣ 👉 LINK DÙNG 4G / NGOÀI ĐƯỜNG (MỚI TẠO CHO PHIÊN NÀY):")
     print(f"   \033[1;32m{tunnel_url}\033[0m")
+    print("\n   ⚠️  LƯU Ý: Không dùng lại link của ngày hôm qua vì link 4G Cloudflare")
+    print("      tự động cấp mới mỗi lần khởi động để đảm bảo an toàn bảo mật!")
     print("\n   📷 ĐÃ TỰ ĐỘNG BẬT ẢNH MÃ QR TRÊN MÀN HÌNH MÁY TÍNH (qr_code_online.png).")
     print("   👉 Bạn chỉ cần đưa camera điện thoại hoặc Zalo lên quét ảnh là mở ngay!")
 
     print(f"\n2️⃣ 📶 NẾU BẠN Ở NHÀ VÀ DÙNG CHUNG WI-FI (KHUYÊN DÙNG - CỰC NHANH, KHÔNG BAO GIỜ RỚT):")
     print(f"   \033[1;36m{wifi_url}\033[0m")
+    print("   👉 Link Wi-Fi này CỐ ĐỊNH VĨNH VIỄN, tải video nhanh gấp 10 lần 4G!")
 
     print("\n" + "-" * 72)
     print("📷 MÃ QR DỰ PHÒNG TRONG TERMINAL:")
@@ -163,7 +181,7 @@ def main():
 
     print("-" * 72)
     print("✨ TÍNH NĂNG HOẠT ĐỘNG HOÀN TOÀN:")
-    print("   • Dán link Shopee / TikTok Shop trên điện thoại -> Tự lấy tên & 3 ảnh.")
+    print("   • Dán link Shopee / TikTok Shop trên điện thoại -> Tự lấy tên & bộ 4-5 ảnh.")
     print("   • Bấm 'Tạo video Muse.ai' trên điện thoại -> Máy tính tự động mở Chrome tạo video.")
     print("   • Đăng Reels lên Facebook, đăng video lên TikTok trực tiếp từ điện thoại.")
     print("=" * 72)
@@ -177,6 +195,11 @@ def main():
     except KeyboardInterrupt:
         print("\n🛑 Đang đóng kết nối online...")
         cf_proc.terminate()
+        try:
+            if os.path.exists(url_file_path):
+                os.remove(url_file_path)
+        except Exception:
+            pass
         print("✅ Đã tắt đường hầm online.")
 
 if __name__ == "__main__":
