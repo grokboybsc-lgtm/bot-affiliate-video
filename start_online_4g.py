@@ -6,7 +6,9 @@ import socket
 import threading
 import subprocess
 
-def is_port_in_use(port: int = 8501) -> bool:
+APP_PORT = 8505
+
+def is_port_in_use(port: int = APP_PORT) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(1.0)
         return s.connect_ex(('127.0.0.1', port)) == 0
@@ -49,12 +51,12 @@ def main():
     print("=" * 72)
 
     # 1. Kiểm tra và khởi động Streamlit server nếu chưa chạy
-    if not is_port_in_use(8501):
-        print("⏳ Đang khởi động Streamlit server trên cổng 8501...")
+    if not is_port_in_use(APP_PORT):
+        print(f"⏳ Đang khởi động Streamlit server trên cổng {APP_PORT}...")
         subprocess.Popen(
             [
                 sys.executable, "-m", "streamlit", "run", "app.py",
-                "--server.port", "8501",
+                "--server.port", str(APP_PORT),
                 "--server.headless", "true",
                 "--server.enableCORS", "false",
                 "--server.enableXsrfProtection", "false",
@@ -66,11 +68,11 @@ def main():
         )
         for _ in range(15):
             time.sleep(1)
-            if is_port_in_use(8501):
+            if is_port_in_use(APP_PORT):
                 break
         print("✅ Streamlit server đã sẵn sàng!")
     else:
-        print("✅ Streamlit server đang chạy sẵn sàng trên cổng 8501.")
+        print(f"✅ Streamlit server đang chạy sẵn sàng trên cổng {APP_PORT}.")
 
     # 2. Kiểm tra file cloudflared.exe
     cloudflared_exe = os.path.join(base_dir, "cloudflared.exe")
@@ -91,7 +93,7 @@ def main():
 
     print("🚀 Đang thiết lập đường hầm bảo mật Cloudflare...")
     cf_proc = subprocess.Popen(
-        [cloudflared_exe, "tunnel", "--url", "http://127.0.0.1:8501"],
+        [cloudflared_exe, "tunnel", "--url", f"http://127.0.0.1:{APP_PORT}"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -137,7 +139,7 @@ def main():
 
     # 4. Tạo file ảnh QR Code chất lượng cao và tự động mở lên màn hình
     local_ip = get_local_ip()
-    wifi_url = f"http://{local_ip}:8501"
+    wifi_url = f"http://{local_ip}:{APP_PORT}"
     qr_img_path = os.path.join(base_dir, "qr_code_online.png")
 
     try:

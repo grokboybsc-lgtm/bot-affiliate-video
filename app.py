@@ -148,7 +148,7 @@ with st.sidebar:
             _s.close()
         except Exception:
             _lan_ip = "192.168.1.6"
-        st.code(f"http://{_lan_ip}:8501", language="text")
+        st.code(f"http://{_lan_ip}:8505", language="text")
         st.caption("👉 Link cố định theo Wi-Fi nhà, mở điện thoại gõ vào là dùng ngay, cực mượt!")
         
         st.markdown("---")
