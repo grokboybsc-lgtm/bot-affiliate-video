@@ -3,6 +3,7 @@ import sys
 import re
 import glob
 import hashlib
+import socket
 from datetime import datetime, timedelta
 import streamlit as st
 from PIL import Image
@@ -140,8 +141,15 @@ def get_image_hash(img):
 with st.sidebar:
     with st.expander("📲 Kết Nối Điện Thoại (4G / Wi-Fi)", expanded=False):
         st.markdown("**📶 1. Ở Cùng Nhà (Mạng Wi-Fi - Khuyên dùng):**")
-        st.code("http://192.168.0.101:8501", language="text")
-        st.caption("👉 Link cố định vĩnh viễn, mở điện thoại gõ vào là dùng ngay, cực mượt!")
+        try:
+            _s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            _s.connect(("8.8.8.8", 80))
+            _lan_ip = _s.getsockname()[0]
+            _s.close()
+        except Exception:
+            _lan_ip = "192.168.1.6"
+        st.code(f"http://{_lan_ip}:8501", language="text")
+        st.caption("👉 Link cố định theo Wi-Fi nhà, mở điện thoại gõ vào là dùng ngay, cực mượt!")
         
         st.markdown("---")
         st.markdown("**🌐 2. Dùng 4G / Ra Ngoài Đường:**")
