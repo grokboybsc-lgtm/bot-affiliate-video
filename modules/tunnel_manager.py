@@ -158,28 +158,35 @@ def start_online_tunnel(
                 time.sleep(4)
             log_f = open(cf_log, "w", encoding="utf-8", errors="ignore")
             cf_proc = subprocess.Popen(
-                [cf_exe, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+                [cf_exe, "tunnel", "--protocol", "http2", "--url", f"http://127.0.0.1:{port}"],
                 stdout=log_f,
                 stderr=subprocess.STDOUT,
                 cwd=base_dir,
                 creationflags=creation_flags
             )
             rate_limited = False
-            for _ in range(24):
+            found_url = ""
+            for _ in range(36):
                 time.sleep(0.5)
                 try:
                     with open(cf_log, "r", encoding="utf-8", errors="ignore") as rf:
                         txt = rf.read()
-                    m = re.search(r"(https://[a-zA-Z0-9\-]+\.trycloudflare\.com)", txt)
-                    if m:
-                        url = m.group(1)
-                        _save_tunnel_artifacts(base_dir, url, cf_proc.pid)
-                        return url, "Cloudflare Tunnel", cf_proc
+                    if not found_url:
+                        m = re.search(r"(https://[a-zA-Z0-9\-]+\.trycloudflare\.com)", txt)
+                        if m:
+                            found_url = m.group(1)
+                    if found_url and "Registered tunnel connection" in txt:
+                        time.sleep(2.0)
+                        _save_tunnel_artifacts(base_dir, found_url, cf_proc.pid)
+                        return found_url, "Cloudflare Tunnel", cf_proc
                     if "status 429" in txt or "Tunnelstore request failed" in txt:
                         rate_limited = True
                         break
                 except Exception:
                     pass
+            if found_url and not rate_limited:
+                _save_tunnel_artifacts(base_dir, found_url, cf_proc.pid)
+                return found_url, "Cloudflare Tunnel", cf_proc
             try:
                 cf_proc.terminate()
             except Exception:
