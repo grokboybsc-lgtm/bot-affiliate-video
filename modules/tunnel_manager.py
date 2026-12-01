@@ -149,36 +149,43 @@ def start_online_tunnel(
         else (subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
     )
 
-    # Tầng 1: Cloudflare Tunnel
+    # Tầng 1: Cloudflare Tunnel (Thử tối đa 2 lần, chờ 4s nếu gặp giới hạn 429 tạm thời)
     cf_exe = os.path.join(base_dir, "cloudflared.exe")
     if os.path.exists(cf_exe):
         cf_log = os.path.join(base_dir, "cloudflared.log")
-        log_f = open(cf_log, "w", encoding="utf-8", errors="ignore")
-        cf_proc = subprocess.Popen(
-            [cf_exe, "tunnel", "--url", f"http://127.0.0.1:{port}"],
-            stdout=log_f,
-            stderr=subprocess.STDOUT,
-            cwd=base_dir,
-            creationflags=creation_flags
-        )
-        for _ in range(24):
-            time.sleep(0.5)
+        for attempt in range(2):
+            if attempt > 0:
+                time.sleep(4)
+            log_f = open(cf_log, "w", encoding="utf-8", errors="ignore")
+            cf_proc = subprocess.Popen(
+                [cf_exe, "tunnel", "--url", f"http://127.0.0.1:{port}"],
+                stdout=log_f,
+                stderr=subprocess.STDOUT,
+                cwd=base_dir,
+                creationflags=creation_flags
+            )
+            rate_limited = False
+            for _ in range(24):
+                time.sleep(0.5)
+                try:
+                    with open(cf_log, "r", encoding="utf-8", errors="ignore") as rf:
+                        txt = rf.read()
+                    m = re.search(r"(https://[a-zA-Z0-9\-]+\.trycloudflare\.com)", txt)
+                    if m:
+                        url = m.group(1)
+                        _save_tunnel_artifacts(base_dir, url, cf_proc.pid)
+                        return url, "Cloudflare Tunnel", cf_proc
+                    if "status 429" in txt or "Tunnelstore request failed" in txt:
+                        rate_limited = True
+                        break
+                except Exception:
+                    pass
             try:
-                with open(cf_log, "r", encoding="utf-8", errors="ignore") as rf:
-                    txt = rf.read()
-                m = re.search(r"(https://[a-zA-Z0-9\-]+\.trycloudflare\.com)", txt)
-                if m:
-                    url = m.group(1)
-                    _save_tunnel_artifacts(base_dir, url, cf_proc.pid)
-                    return url, "Cloudflare Tunnel", cf_proc
-                if "status 429" in txt or "Tunnelstore request failed" in txt:
-                    break
+                cf_proc.terminate()
             except Exception:
                 pass
-        try:
-            cf_proc.terminate()
-        except Exception:
-            pass
+            if not rate_limited:
+                break
 
     # Tầng 2: SSH Tunnel dự phòng qua localhost.run (dùng OpenSSH có sẵn của Windows)
     ssh_log = os.path.join(base_dir, "tunnel_ssh.log")
