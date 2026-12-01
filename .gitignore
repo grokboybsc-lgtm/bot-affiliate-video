@@ -31,3 +31,6 @@ qr_code_online.png
 google_flow_profile/
 
 current_online_url.txt
+
+tunnel_pid.txt
+tunnel_ssh.log

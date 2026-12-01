@@ -2,8 +2,10 @@ import os
 import sys
 import re
 import glob
+import time
 import hashlib
 import socket
+import subprocess
 from datetime import datetime, timedelta
 import streamlit as st
 from PIL import Image
@@ -59,6 +61,13 @@ from modules.google_flow_automation import (
     generate_image_from_google_flow,
     generate_3_images_from_google_flow,
     generate_batch_images_from_google_flow
+)
+from modules.tunnel_manager import (
+    APP_PORT,
+    get_lan_ip,
+    get_live_tunnel_url,
+    start_online_tunnel,
+    stop_online_tunnel
 )
 from create_sample_assets import create_product_slide, create_clean_background_slide
 
@@ -137,36 +146,40 @@ def get_image_hash(img):
     except Exception:
         return str(id(img))
 
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
 # SIDEBAR: Quản lý kênh và giọng đọc
 with st.sidebar:
     with st.expander("📲 Kết Nối Điện Thoại (4G / Wi-Fi)", expanded=False):
         st.markdown("**📶 1. Ở Cùng Nhà (Mạng Wi-Fi - Khuyên dùng):**")
-        try:
-            _s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            _s.connect(("8.8.8.8", 80))
-            _lan_ip = _s.getsockname()[0]
-            _s.close()
-        except Exception:
-            _lan_ip = "192.168.1.6"
-        st.code(f"http://{_lan_ip}:8505", language="text")
-        st.caption("👉 Link cố định theo Wi-Fi nhà, mở điện thoại gõ vào là dùng ngay, cực mượt!")
+        _lan_ip = get_lan_ip()
+        st.code(f"http://{_lan_ip}:{APP_PORT}", language="text")
+        st.caption("👉 Link theo Wi-Fi nhà, mở trình duyệt điện thoại gõ vào là dùng ngay, cực mượt!")
         
         st.markdown("---")
         st.markdown("**🌐 2. Dùng 4G / Ra Ngoài Đường:**")
-        online_url_file = os.path.join(DIRS.get("base", "."), "current_online_url.txt")
-        live_url = ""
-        if os.path.exists(online_url_file):
-            try:
-                with open(online_url_file, "r", encoding="utf-8") as uf:
-                    live_url = uf.read().strip()
-            except Exception:
-                live_url = ""
+        qr_img_file = os.path.join(_APP_DIR, "qr_code_online.png")
+        live_url = get_live_tunnel_url(_APP_DIR)
         
         if live_url:
-            st.success(f"🟢 **Link 4G hôm nay:**\n[{live_url}]({live_url})")
-            st.caption("Quét ảnh mã QR `qr_code_online.png` hoặc bấm link trên.")
+            st.success(f"🟢 **Link 4G đang hoạt động:**\n[{live_url}]({live_url})")
+            st.code(live_url, language="text")
+            if os.path.exists(qr_img_file):
+                st.image(qr_img_file, caption="Quét mã QR bằng Camera / Zalo", width=180)
+            if st.button("🛑 Tắt Link 4G", key="btn_stop_4g_sidebar", use_container_width=True):
+                stop_online_tunnel(_APP_DIR)
+                st.toast("🛑 Đã tắt đường hầm 4G.", icon="✅")
+                st.rerun()
         else:
-            st.info("💡 **Muốn dùng 4G ngoài đường?**\nHãy mở file `CHAY_ONLINE_4G.bat` trên máy tính để tạo đường link và mã QR mới cho hôm nay nhé!\n\n*(Lưu ý: Link 4G tự động đổi mới mỗi ngày để bảo mật, không dùng lại link cũ hôm qua)*")
+            st.warning("⚪ **Đường hầm 4G hiện chưa bật** (nên link 4G cũ không mở được).")
+            if st.button("🚀 Bật Link 4G & Tạo Mã QR Ngay (1 Click)", key="btn_start_4g_sidebar", type="primary", use_container_width=True):
+                with st.spinner("🌐 Đang thiết lập đường link 4G bảo mật..."):
+                    new_4g_url, provider_name, _ = start_online_tunnel(_APP_DIR, port=APP_PORT, detached=True)
+                if new_4g_url:
+                    st.toast(f"🎉 Đã bật link 4G thành công qua {provider_name}!", icon="🚀")
+                    st.rerun()
+                else:
+                    st.error("❌ Không thể khởi tạo link 4G. Vui lòng kiểm tra kết nối mạng hoặc thử mở `CHAY_ONLINE_4G.bat`.")
 
     st.markdown("### 📱 Quản Lý Đa Kênh MXH")
     with st.expander("🌐 Kết Nối Đa Tài Khoản TikTok & Facebook", expanded=True):
