@@ -395,6 +395,15 @@ with st.sidebar:
         index=0
     )
     selected_voice = VOICES["nu_hoaimy"] if "Hoài My" in voice_choice else VOICES["nam_namminh"]
+    voice_speed = st.slider(
+        "⚡ Tốc Độ Đọc AI:",
+        min_value=0.80,
+        max_value=1.50,
+        value=1.15,
+        step=0.05,
+        format="%.2fx",
+        help="Mặc định 1.15x (nhanh hơn một chút, nhịp review TikTok cuốn hút). Kéo sang phải để đọc nhanh hơn hoặc về 1.00x để đọc bình thường."
+    )
     
     st.markdown("---")
     st.markdown("### 🔌 Kết Nối Công Cụ AI Tự Động")
@@ -1130,7 +1139,7 @@ with tab_single:
                     with st.spinner("Đang tạo file giọng đọc MP3..."):
                         quick_audio = os.path.join(DIRS["temp"], "quick_voice.mp3")
                         quick_srt = os.path.join(DIRS["temp"], "quick_sub.srt")
-                        create_voice_and_srt(curr_lines, quick_audio, quick_srt, voice=selected_voice)
+                        create_voice_and_srt(curr_lines, quick_audio, quick_srt, voice=selected_voice, speed=voice_speed)
                         with open(quick_audio, "rb") as fa:
                             st.session_state["cached_quick_voice"] = fa.read()
                         st.toast("✅ Đã tạo file MP3 giọng đọc thành công!", icon="🎙️")
@@ -1385,7 +1394,7 @@ with tab_single:
                     # 2. Tạo Audio và Subtitles
                     audio_path = os.path.join(temp_dir, "voice.mp3")
                     srt_path = os.path.join(temp_dir, "subtitles.srt")
-                    create_voice_and_srt(parsed_sentences, audio_path, srt_path, voice=selected_voice)
+                    create_voice_and_srt(parsed_sentences, audio_path, srt_path, voice=selected_voice, speed=voice_speed)
 
                     # Xác định xem có chèn chữ / phụ đề lên video hay không
                     active_subtitles = srt_path if enable_subtitles else None

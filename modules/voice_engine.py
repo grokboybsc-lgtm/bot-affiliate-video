@@ -72,7 +72,29 @@ def sec_to_srt_time(seconds: float) -> str:
     millis = int((seconds - int(seconds)) * 1000)
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{millis:03d}"
 
-def synthesize_with_google_tts(text: str, output_path: str) -> bool:
+def _format_edge_rate(speed: float) -> str:
+    """Chuyển hệ số tốc độ (ví dụ 1.15) thành chuỗi rate của Edge-TTS ('+15%')."""
+    clamped = max(0.7, min(1.6, float(speed)))
+    pct = round((clamped - 1.0) * 100)
+    return f"{pct:+d}%"
+
+async def _run_edge_tts(text: str, voice: str, rate_str: str, output_path: str, label: str) -> bool:
+    """Gọi Edge-TTS tạo audio cho một câu và lưu ra file MP3."""
+    try:
+        comm = edge_tts.Communicate(text, voice, rate=rate_str)
+        data = b""
+        async for chunk in comm.stream():
+            if chunk["type"] == "audio":
+                data += chunk["data"]
+        if len(data) > 1000:
+            with open(output_path, "wb") as f:
+                f.write(data)
+            return True
+    except Exception as e:
+        print(f"    [{label}] Câu: '{text[:30]}...' -> Lỗi: {e}")
+    return False
+
+def synthesize_with_google_tts(text: str, output_path: str, speed: float = 1.0) -> bool:
     """Tạo giọng đọc chuẩn tiếng Việt bằng Google TTS (dự phòng siêu ổn định 100%)"""
     import urllib.request
     import urllib.parse
@@ -85,6 +107,19 @@ def synthesize_with_google_tts(text: str, output_path: str) -> bool:
         with urllib.request.urlopen(req, timeout=10) as response:
             content = response.read()
             if len(content) > 500:
+                if abs(speed - 1.0) > 0.01:
+                    raw_tmp = f"{output_path}.raw.mp3"
+                    with open(raw_tmp, "wb") as f:
+                        f.write(content)
+                    atempo_val = max(0.5, min(2.0, float(speed)))
+                    res = subprocess.run(
+                        [FFMPEG_PATH, "-y", "-i", raw_tmp, "-filter:a", f"atempo={atempo_val:.2f}", "-c:a", "libmp3lame", output_path],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL
+                    )
+                    if os.path.exists(raw_tmp):
+                        os.remove(raw_tmp)
+                    return res.returncode == 0 and os.path.exists(output_path)
                 with open(output_path, "wb") as f:
                     f.write(content)
                 return True
@@ -92,10 +127,10 @@ def synthesize_with_google_tts(text: str, output_path: str) -> bool:
         print(f"    [Google TTS Fallback] Lỗi: {e}")
     return False
 
-async def synthesize_single_sentence(sentence: str, output_path: str, voice: str) -> bool:
+async def synthesize_single_sentence(sentence: str, output_path: str, voice: str, speed: float = 1.0) -> bool:
     """
     Tổng hợp 1 câu thoại với 4 tầng bảo vệ chống nuốt âm, chống mất tiếng 100%:
-    - Tầng 1: Edge-TTS nguyên bản với giọng đọc người dùng đã chọn.
+    - Tầng 1: Edge-TTS nguyên bản với giọng đọc & tốc độ người dùng đã chọn.
     - Tầng 2: Edge-TTS chuẩn hóa đuôi câu (loại bỏ ký tự gây lỗi NoAudioReceived trên máy chủ Microsoft).
     - Tầng 3: Edge-TTS đổi sang giọng đọc đối ứng (Nam Minh <-> Hoài My).
     - Tầng 4: Google Neural TTS siêu ổn định (Cam kết 100% có tiếng, không bao giờ bị ngắt quãng).
@@ -104,69 +139,38 @@ async def synthesize_single_sentence(sentence: str, output_path: str, voice: str
     if not clean_text:
         return False
 
+    rate_str = _format_edge_rate(speed)
     alt_voice = VOICES["nam_namminh"] if voice == VOICES["nu_hoaimy"] else VOICES["nu_hoaimy"]
 
     # Tầng 1: Edge-TTS với giọng chính
-    try:
-        comm = edge_tts.Communicate(clean_text, voice)
-        data = b""
-        async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                data += chunk["data"]
-        if len(data) > 1000:
-            with open(output_path, "wb") as f:
-                f.write(data)
-            return True
-    except Exception as e1:
-        print(f"    [Edge-TTS Tầng 1] Câu: '{clean_text[:30]}...' -> Lỗi: {e1}")
+    if await _run_edge_tts(clean_text, voice, rate_str, output_path, "Edge-TTS Tầng 1"):
+        return True
 
     # Tầng 2: Chuẩn hóa dấu câu (bỏ dấu chấm/hỏi ở đuôi để tránh lỗi parser Edge-TTS)
     tweaked_text = clean_text.rstrip(".!?, ")
-    if tweaked_text:
-        try:
-            comm = edge_tts.Communicate(tweaked_text, voice)
-            data = b""
-            async for chunk in comm.stream():
-                if chunk["type"] == "audio":
-                    data += chunk["data"]
-            if len(data) > 1000:
-                with open(output_path, "wb") as f:
-                    f.write(data)
-                return True
-        except Exception as e2:
-            print(f"    [Edge-TTS Tầng 2] Câu: '{tweaked_text[:30]}...' -> Lỗi: {e2}")
+    if tweaked_text and await _run_edge_tts(tweaked_text, voice, rate_str, output_path, "Edge-TTS Tầng 2"):
+        return True
 
     # Tầng 3: Đổi sang giọng đọc dự phòng
-    try:
-        comm = edge_tts.Communicate(clean_text, alt_voice)
-        data = b""
-        async for chunk in comm.stream():
-            if chunk["type"] == "audio":
-                data += chunk["data"]
-        if len(data) > 1000:
-            with open(output_path, "wb") as f:
-                f.write(data)
-            return True
-    except Exception as e3:
-        print(f"    [Edge-TTS Tầng 3 - Giọng dự phòng] Lỗi: {e3}")
+    if await _run_edge_tts(clean_text, alt_voice, rate_str, output_path, "Edge-TTS Tầng 3 - Giọng dự phòng"):
+        return True
 
     # Tầng 4: Google TTS cứu cánh (Đảm bảo 100% có âm thanh trung thực, không bao giờ để khoảng lặng)
     print(f"    [Tầng 4] Kích hoạt Google TTS cho câu: '{clean_text[:30]}...'")
-    if synthesize_with_google_tts(clean_text, output_path):
-        return True
-
-    return False
+    return synthesize_with_google_tts(clean_text, output_path, speed=speed)
 
 async def generate_speech_and_subtitles_async(
     sentences: list[str],
     output_audio_path: str,
     output_srt_path: str,
-    voice: str = DEFAULT_VOICE
+    voice: str = DEFAULT_VOICE,
+    speed: float = 1.0
 ) -> tuple[str, str, float]:
     """
     Tạo file giọng đọc MP3 và file phụ đề SRT hoàn chỉnh:
     - Làm sạch từng câu độc lập
     - Xử lý mượt mà, tự động phục hồi nếu có câu bị lỗi định dạng
+    - Điều chỉnh tốc độ đọc tự nhiên qua Edge-TTS / FFmpeg atempo
     - Ghép nối audio bằng FFmpeg
     """
     chunk_files = []
@@ -192,17 +196,17 @@ async def generate_speech_and_subtitles_async(
     else:
         current_time = 0.0
 
-    print(f"[VoiceEngine] Đang tổng hợp giọng đọc AI cho {len(sentences)} câu thoại (Bảo vệ 100% âm thanh)...")
+    print(f"[VoiceEngine] Đang tổng hợp giọng đọc AI cho {len(sentences)} câu thoại (tốc độ {speed:.2f}x)...")
     for idx, raw_sentence in enumerate(sentences):
         cleaned_sentence = clean_tts_text(raw_sentence)
         if not cleaned_sentence:
             continue
             
         chunk_path = os.path.join(target_dir, f"voice_chunk_{idx}.mp3")
-        ok = await synthesize_single_sentence(cleaned_sentence, chunk_path, voice)
+        ok = await synthesize_single_sentence(cleaned_sentence, chunk_path, voice, speed=speed)
         if not ok or not os.path.exists(chunk_path) or os.path.getsize(chunk_path) < 500:
             # Phương án cuối cùng: bắt buộc gọi Google TTS
-            synthesize_with_google_tts(cleaned_sentence, chunk_path)
+            synthesize_with_google_tts(cleaned_sentence, chunk_path, speed=speed)
 
         dur = get_audio_duration(chunk_path)
         start_srt = sec_to_srt_time(current_time)
@@ -255,10 +259,16 @@ async def generate_speech_and_subtitles_async(
     print(f"[VoiceEngine] Đã xuất phụ đề SRT: {output_srt_path}")
     return output_audio_path, output_srt_path, current_time
 
-def create_voice_and_srt(sentences: list[str], audio_path: str, srt_path: str, voice: str = DEFAULT_VOICE):
+def create_voice_and_srt(
+    sentences: list[str],
+    audio_path: str,
+    srt_path: str,
+    voice: str = DEFAULT_VOICE,
+    speed: float = 1.0
+):
     """Hàm đồng bộ để gọi từ pipeline"""
     if audio_path and os.path.dirname(audio_path):
         os.makedirs(os.path.dirname(audio_path), exist_ok=True)
     if srt_path and os.path.dirname(srt_path):
         os.makedirs(os.path.dirname(srt_path), exist_ok=True)
-    return asyncio.run(generate_speech_and_subtitles_async(sentences, audio_path, srt_path, voice))
+    return asyncio.run(generate_speech_and_subtitles_async(sentences, audio_path, srt_path, voice, speed=speed))
