@@ -457,3 +457,337 @@ def generate_batch_images_from_google_flow(
 
     print(f"[Google Flow Batch] Hoàn thành! Đã tạo đủ {len(output_results)} ảnh độc quyền: {output_results}")
     return output_results
+
+
+def _open_flow_project(page) -> None:
+    """Điều hướng vào dự án làm việc trên https://flow.google.com/ và xử lý popup điều khoản."""
+    page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=45000)
+    time.sleep(3)
+
+    if "accounts.google.com" in page.url:
+        raise RuntimeError(
+            "⚠️ Phiên đăng nhập Google Flow đã hết hạn! Hãy bấm đúp file `login_google_flow.bat` để đăng nhập lại Google 1 lần nhé."
+        )
+
+    for btn_txt in ["Accept", "I agree", "Got it", "Tiếp tục", "Đồng ý", "Chấp nhận"]:
+        try:
+            agree_btn = page.locator(f"button:has-text('{btn_txt}')").first
+            if agree_btn.is_visible(timeout=1000):
+                agree_btn.click()
+                time.sleep(1)
+        except Exception:
+            pass
+
+    first_proj = page.locator("a[href*='/project/']").first
+    if first_proj.is_visible(timeout=3000):
+        print("[Google Flow Video] Mở dự án Google Flow sẵn có...")
+        first_proj.click()
+        time.sleep(4)
+    else:
+        btn_new = page.locator("button:has-text('Dự án mới')").first
+        if btn_new.is_visible(timeout=3000):
+            print("[Google Flow Video] Tạo dự án Google Flow mới...")
+            btn_new.click()
+            time.sleep(4)
+
+
+def _configure_flow_video_settings(page) -> None:
+    """Bật chế độ tạo Video, Thành phần (Ingredients), tỷ lệ dọc 9:16 và số lượng x1."""
+    settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]").first
+    if not settings_btn.is_visible(timeout=4000):
+        return
+
+    settings_btn.click()
+    time.sleep(1)
+    for opt_text in ["Video", "Thành phần", "9:16", "x1"]:
+        try:
+            opt = page.locator(f".cdk-overlay-container [role='radio']:has-text('{opt_text}')").first
+            if opt.count() > 0 and opt.is_visible(timeout=1500):
+                if opt.get_attribute("aria-checked") != "true":
+                    opt.click()
+                    time.sleep(0.35)
+        except Exception:
+            pass
+
+    page.keyboard.press("Escape")
+    time.sleep(0.5)
+
+
+def _get_composer_img_count(page) -> int:
+    """Đếm số ảnh sản phẩm đã gắn vào ô nhập câu lệnh của Google Flow."""
+    return page.evaluate("""() => {
+        const ce = document.querySelector("[contenteditable='true']");
+        let box = ce;
+        for (let i = 0; i < 6; i++) if (box && box.parentElement) box = box.parentElement;
+        return box ? box.querySelectorAll("img").length : 0;
+    }""")
+
+
+def _upload_flow_reference_images(page, image_paths: list[str]) -> None:
+    """Đính kèm tối đa 4 ảnh sản phẩm vào khung tạo video Google Flow."""
+    if not image_paths:
+        return
+
+    add_btn = page.locator("button[aria-label*='Thêm thành phần vào ô nhập câu lệnh' i]").first
+    if not add_btn.is_visible(timeout=3000):
+        return
+
+    target_imgs = image_paths[:4]
+    before_imgs = _get_composer_img_count(page)
+
+    add_btn.click()
+    time.sleep(0.8)
+    upload_btn = page.locator(".cdk-overlay-container button:has-text('Tải nội dung nghe nhìn lên')").first
+    if upload_btn.is_visible(timeout=3000):
+        with page.expect_file_chooser(timeout=8000) as fc_info:
+            upload_btn.click()
+        fc_info.value.set_files(target_imgs)
+
+        # Chờ tải lên hoàn tất (tối đa 25s)
+        for _ in range(25):
+            time.sleep(1)
+            ov_txt = page.evaluate("() => document.querySelector('.cdk-overlay-container')?.innerText || ''")
+            if "Đang tải lên" not in ov_txt:
+                time.sleep(1.2)
+                break
+
+        # Chọn từng ảnh vừa tải lên -> bấm 'Thêm vào câu lệnh' để gắn chip vào khung prompt
+        if _get_composer_img_count(page) <= before_imgs:
+            for img_p in target_imgs:
+                fname = os.path.basename(img_p)
+                ov_has_menu = page.locator(".cdk-overlay-container button:has-text('Tải nội dung nghe nhìn lên')").first.is_visible(timeout=800)
+                if not ov_has_menu and add_btn.is_visible(timeout=1500):
+                    add_btn.click()
+                    time.sleep(0.8)
+                item = page.locator(f".cdk-overlay-container button:has-text('{fname}')").first
+                if item.count() > 0 and item.is_visible(timeout=2000):
+                    item.click()
+                    time.sleep(0.8)
+                    btn_add_prompt = page.locator(".cdk-overlay-container button:has-text('Thêm vào câu lệnh')").first
+                    if btn_add_prompt.count() > 0 and btn_add_prompt.is_visible(timeout=2000):
+                        btn_add_prompt.click()
+                        time.sleep(0.8)
+
+    page.keyboard.press("Escape")
+    time.sleep(0.5)
+
+
+def _download_flow_video_file(page, context, output_path: str) -> bool:
+    """Trích xuất file MP4 gốc từ modal chi tiết video Google Flow."""
+    time.sleep(2)
+    vsrc = None
+    try:
+        vid_el = page.locator("video").first
+        if vid_el.is_visible(timeout=5000):
+            vsrc = vid_el.get_attribute("src")
+    except Exception:
+        pass
+
+    if vsrc:
+        try:
+            resp = context.request.get(vsrc, timeout=30000)
+            if resp.status == 200:
+                raw = resp.body()
+                if len(raw) > 50000:
+                    with open(output_path, "wb") as f:
+                        f.write(raw)
+                    print(f"[Google Flow Video] ✅ Đã tải MP4 trực tiếp: {output_path} ({len(raw):,} bytes)")
+                    return True
+        except Exception as req_err:
+            print(f"[Google Flow Video] Tải trực tiếp lỗi, thử nút Tải xuống: {req_err}")
+
+    # Phương án dự phòng: bấm Tuỳ chọn khác -> Tải xuống
+    try:
+        more_btn = page.locator("button[aria-label='Tuỳ chọn khác']").first
+        if more_btn.is_visible(timeout=3000):
+            more_btn.click()
+            time.sleep(0.8)
+            dl_btn = page.locator(".cdk-overlay-container button:has-text('Tải xuống'), .cdk-overlay-container [role='menuitem']:has-text('Tải xuống')").first
+            if dl_btn.is_visible(timeout=3000):
+                with page.expect_download(timeout=30000) as dl_info:
+                    dl_btn.click()
+                dl_info.value.save_as(output_path)
+                if os.path.exists(output_path) and os.path.getsize(output_path) > 50000:
+                    print(f"[Google Flow Video] ✅ Đã lưu MP4 qua Tải xuống: {output_path}")
+                    return True
+    except Exception as dl_err:
+        print(f"[Google Flow Video] Lỗi fallback Tải xuống: {dl_err}")
+
+    return False
+
+
+def generate_video_from_google_flow(
+    prompt: str,
+    image_path=None,
+    output_path: str = None,
+    timeout_seconds: int = 240
+) -> str | None:
+    """
+    Tự động hóa 100% việc tạo video 9:16 từ https://flow.google.com/:
+    1. Kết nối CDP cổng 9223 (nếu đã mở sẵn) hoặc chạy Chrome ngầm bằng google_flow_profile.
+    2. Chuyển chế độ sang Video (Thành phần), tỷ lệ 9:16, số lượng x1.
+    3. Đính kèm ảnh sản phẩm tham chiếu (nếu có) và điền câu lệnh prompt.
+    4. Chờ Google Flow render xong video mới rồi trích xuất file MP4 chất lượng cao về máy.
+    """
+    if not PLAYWRIGHT_AVAILABLE or sync_playwright is None:
+        raise RuntimeError(
+            "Tính năng tự động mở Google Flow chỉ hoạt động trên máy tính cá nhân. "
+            "Khi chạy trên Cloud / điện thoại, hãy chọn 'Dựng slide ảnh tĩnh' hoặc tải file MP4 có sẵn nhé!"
+        )
+
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    profile_dir = os.path.join(base_dir, "google_flow_profile")
+    chrome_exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    if not os.path.exists(chrome_exe):
+        chrome_exe = r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
+
+    if not output_path:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = os.path.join(DIRS["temp"], f"flow_video_{timestamp}.mp4")
+
+    valid_images = []
+    if isinstance(image_path, (list, tuple)):
+        for p_item in image_path:
+            if p_item and os.path.exists(p_item):
+                valid_images.append(os.path.abspath(p_item))
+    elif isinstance(image_path, str) and os.path.exists(image_path):
+        valid_images.append(os.path.abspath(image_path))
+
+    print(f"\n[Google Flow Video] Bắt đầu tạo video trên https://flow.google.com/ với {len(valid_images)} ảnh...")
+    downloaded_path = None
+
+    with sync_playwright() as p:
+        browser = None
+        context = None
+        is_cdp = False
+
+        try:
+            browser = p.chromium.connect_over_cdp("http://localhost:9223", timeout=2000)
+            context = browser.contexts[0] if browser.contexts else browser.new_context(accept_downloads=True)
+            is_cdp = True
+            print("[Google Flow Video] Đã kết nối Chrome Google Flow đang mở qua cổng 9223.")
+        except Exception:
+            pass
+
+        if not context:
+            _clean_zombie_chrome(profile_dir)
+            launch_args = {
+                "user_data_dir": profile_dir,
+                "headless": True,
+                "accept_downloads": True,
+                "args": [
+                    "--no-sandbox",
+                    "--disable-gpu",
+                    "--disable-blink-features=AutomationControlled",
+                    "--remote-debugging-port=9223",
+                ],
+            }
+            if os.path.exists(chrome_exe):
+                launch_args["executable_path"] = chrome_exe
+            try:
+                context = p.chromium.launch_persistent_context(**launch_args)
+            except Exception as launch_err:
+                if "Executable doesn't exist" in str(launch_err) or "playwright install" in str(launch_err):
+                    raise RuntimeError("Trình duyệt Playwright chưa được cài đặt trên máy.")
+                _clean_zombie_chrome(profile_dir)
+                context = p.chromium.launch_persistent_context(**launch_args)
+
+        page = context.pages[0] if context.pages else context.new_page()
+
+        try:
+            _open_flow_project(page)
+            _configure_flow_video_settings(page)
+            _upload_flow_reference_images(page, valid_images)
+
+            # Lọc xem tab Video hoặc Tất cả và ghi nhận các card đang có trước khi bấm tạo
+            initial_asb_srcs = set(page.evaluate("""() => {
+                return Array.from(document.querySelectorAll("img[src*='/asb/']")).map(im => im.src);
+            }"""))
+            initial_more_count = page.locator("button[aria-label='Tuỳ chọn khác']").count()
+
+            prompt_box = page.locator("div[aria-label*='Bạn muốn tạo những gì' i], [contenteditable='true']").first
+            if not prompt_box.is_visible(timeout=5000):
+                debug_img = os.path.join(DIRS["temp"], "google_flow_debug.png")
+                page.screenshot(path=debug_img)
+                raise RuntimeError(
+                    "⚠️ Không tìm thấy ô nhập prompt trên Google Flow. Vui lòng kiểm tra đăng nhập qua `login_google_flow.bat`."
+                )
+
+            prompt_box.click()
+            prompt_box.fill((prompt or "").strip()[:1500])
+            time.sleep(1)
+
+            gen_btn = page.locator("button[aria-label*='Bắt đầu tạo' i], button:has-text('arrow_forward')").first
+            if gen_btn.is_visible(timeout=3000):
+                gen_btn.click()
+            else:
+                prompt_box.press("Enter")
+            print("[Google Flow Video] Đã gửi yêu cầu tạo video, đang chờ Google Flow render...")
+
+            # Chờ card mới xuất hiện và render xong
+            start_t = time.time()
+            new_card_src = None
+            while time.time() - start_t < timeout_seconds:
+                time.sleep(4)
+                status = page.evaluate("""(initSrcs) => {
+                    const bodyTxt = document.body.innerText || '';
+                    if (bodyTxt.includes('không đủ tín dụng') || bodyTxt.includes('hết tín dụng') || bodyTxt.includes('Not enough credits')) {
+                        const m = bodyTxt.match(/.{0,60}tín dụng.{0,60}/i);
+                        return {error: m ? m[0].trim() : 'Hết tín dụng Google Flow'};
+                    }
+                    const imgs = Array.from(document.querySelectorAll("img[src*='/asb/']"));
+                    for (const im of imgs) {
+                        if (!initSrcs.includes(im.src)) {
+                            const card = im.closest('div');
+                            const cardTxt = (card?.parentElement?.innerText || '').trim();
+                            if (!cardTxt.includes('%') && !cardTxt.includes('Đang tạo')) {
+                                return {readySrc: im.src};
+                            }
+                            return {generating: cardTxt};
+                        }
+                    }
+                    return {waiting: true, imgCount: imgs.length};
+                }""", list(initial_asb_srcs))
+
+                if status.get("error") and time.time() - start_t < 20 and "bạn sắp dùng hết" not in status["error"].lower():
+                    raise RuntimeError(f"⚠️ Google Flow báo lỗi tín dụng: {status['error']}")
+
+                if status.get("readySrc"):
+                    new_card_src = status["readySrc"]
+                    print(f"[Google Flow Video] 🎉 Video mới đã render xong! Đang mở để tải MP4...")
+                    break
+
+                # Trường hợp tab Video hiển thị card mới tăng số lượng nút Tuỳ chọn khác
+                curr_more = page.locator("button[aria-label='Tuỳ chọn khác']").count()
+                if curr_more > initial_more_count and time.time() - start_t > 20:
+                    break
+
+            # Mở card mới nhất để tải MP4
+            opened = False
+            if new_card_src:
+                target_img = page.locator(f"img[src='{new_card_src}']").first
+                if target_img.count() > 0:
+                    target_img.click(force=True)
+                    opened = True
+            if not opened:
+                first_card = page.locator("img[src*='/asb/']").first
+                if first_card.count() > 0:
+                    first_card.click(force=True)
+                    opened = True
+
+            if opened and _download_flow_video_file(page, context, output_path):
+                downloaded_path = output_path
+            else:
+                debug_img = os.path.join(DIRS["temp"], "google_flow_debug.png")
+                page.screenshot(path=debug_img)
+                print(f"[Google Flow Video] ⚠️ Không thể tải video từ Google Flow sau {timeout_seconds}s.")
+
+        finally:
+            if not is_cdp:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+
+    return downloaded_path
+

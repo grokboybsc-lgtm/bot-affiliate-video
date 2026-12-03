@@ -23,7 +23,6 @@ from modules.ai_copywriter import (
     compose_post_caption,
     VIDEO_STYLES
 )
-from modules.muse_automation import is_muse_logged_in, generate_video_from_muse
 from modules.character_manager import get_channel_slug
 from modules.gemini_engine import (
     get_gemini_api_key,
@@ -60,7 +59,8 @@ from modules.google_flow_automation import (
     is_google_flow_logged_in,
     generate_image_from_google_flow,
     generate_3_images_from_google_flow,
-    generate_batch_images_from_google_flow
+    generate_batch_images_from_google_flow,
+    generate_video_from_google_flow
 )
 from modules.tunnel_manager import (
     APP_PORT,
@@ -422,19 +422,12 @@ with st.sidebar:
     st.markdown("### 🔌 Kết Nối Công Cụ AI Tự Động")
     with st.container(border=True):
         gf_conn = is_google_flow_logged_in()
-        muse_conn = is_muse_logged_in()
-        
-        if gf_conn:
-            st.markdown("🟢 **Google Flow:** `Đã kết nối` ✅")
-        else:
-            st.markdown("⚪ **Google Flow:** `Chưa kết nối` ❌")
-            st.caption("Bấm đúp file `login_google_flow.bat` để đăng nhập 1 lần.")
 
-        if muse_conn:
-            st.markdown("🟢 **Muse.ai:** `Đã kết nối` ✅")
+        if gf_conn:
+            st.markdown("🟢 **Google Flow (Ảnh & Video):** `Đã kết nối` ✅")
         else:
-            st.markdown("⚪ **Muse.ai:** `Chưa kết nối` ❌")
-            st.caption("Bấm đúp file `login_muse.bat` để đăng nhập 1 lần.")
+            st.markdown("⚪ **Google Flow (Ảnh & Video):** `Chưa kết nối` ❌")
+            st.caption("Bấm đúp file `login_google_flow.bat` để đăng nhập 1 lần.")
 
         if st.button("🔄 Kiểm Tra Lại Kết Nối", key="btn_recheck_tools_sidebar", use_container_width=True):
             st.rerun()
@@ -493,17 +486,12 @@ st.markdown('<p class="main-title">🎬 AI Video Affiliate Studio</p>', unsafe_a
 st.markdown('<p class="sub-title">Tự động viết kịch bản, lồng tiếng AI tiếng Việt, tạo phụ đề động và dựng video dọc 9:16 chuẩn TikTok / Facebook Reels</p>', unsafe_allow_html=True)
 
 # BẢNG THÔNG BÁO TRẠNG THÁI KẾT NỐI TOÀN BỘ CÔNG CỤ AI
-col_stat_gf, col_stat_muse, col_stat_gemini = st.columns(3)
+col_stat_gf, col_stat_gemini = st.columns(2)
 with col_stat_gf:
     if is_google_flow_logged_in():
-        st.markdown("<div style='background: #10b98115; border: 1px solid #10b98150; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #10b981; font-weight: bold;'>🟢 Google Flow: Đã kết nối</span></div>", unsafe_allow_html=True)
+        st.markdown("<div style='background: #10b98115; border: 1px solid #10b98150; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #10b981; font-weight: bold;'>🟢 Google Flow (Ảnh & Video): Đã kết nối</span></div>", unsafe_allow_html=True)
     else:
         st.markdown("<div style='background: #f59e0b15; border: 1px solid #f59e0b50; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #f59e0b; font-weight: bold;'>⚪ Google Flow: Chưa đăng nhập</span></div>", unsafe_allow_html=True)
-with col_stat_muse:
-    if is_muse_logged_in():
-        st.markdown("<div style='background: #10b98115; border: 1px solid #10b98150; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #10b981; font-weight: bold;'>🟢 Muse.ai: Đã kết nối</span></div>", unsafe_allow_html=True)
-    else:
-        st.markdown("<div style='background: #f59e0b15; border: 1px solid #f59e0b50; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #f59e0b; font-weight: bold;'>⚪ Muse.ai: Chưa đăng nhập</span></div>", unsafe_allow_html=True)
 with col_stat_gemini:
     if has_gemini:
         st.markdown("<div style='background: #10b98115; border: 1px solid #10b98150; padding: 6px 12px; border-radius: 8px; text-align: center;'><span style='color: #10b981; font-weight: bold;'>🟢 Gemini AI: Đang bật</span></div>", unsafe_allow_html=True)
@@ -996,7 +984,7 @@ with tab_single:
                             st.session_state["muse_prompt_content"] = res.get("muse_prompt", "")
                             st.session_state["post_caption"] = res.get("post_caption", "")
                             st.session_state["script_counter"] = st.session_state.get("script_counter", 0) + 1
-                            st.toast(f"✅ Đã dán ảnh & AI đã quan sát chi tiết ảnh để tối ưu prompt Muse.ai!", icon="🎉")
+                            st.toast(f"✅ Đã dán ảnh & AI đã quan sát chi tiết ảnh để tối ưu prompt tạo video Google Flow!", icon="🎉")
                         else:
                             st.toast(f"✅ Đã dán thành công ảnh thứ {len(st.session_state['pasted_images'])}!", icon="🎉")
                         st.rerun()
@@ -1202,7 +1190,7 @@ with tab_single:
                             st.session_state["muse_prompt_content"] = res.get("muse_prompt", "")
                             st.session_state["post_caption"] = res.get("post_caption", "")
                             st.session_state["script_counter"] = st.session_state.get("script_counter", 0) + 1
-                            st.toast(f"✅ Đã dán ảnh & AI đã quan sát chi tiết ảnh để tối ưu prompt Muse.ai!", icon="🎉")
+                            st.toast(f"✅ Đã dán ảnh & AI đã quan sát chi tiết ảnh để tối ưu prompt tạo video Google Flow!", icon="🎉")
                         else:
                             st.toast(f"✅ Đã dán thành công ảnh thứ {len(st.session_state['pasted_images'])}!", icon="🎉")
                         st.rerun()
@@ -1243,32 +1231,33 @@ with tab_single:
             )
 
         st.markdown("##### 🚀 Chọn Công Nghệ Tạo Video:")
-        muse_ready = is_muse_logged_in()
-        default_mode_idx = 0 if muse_ready else 1
+        gf_video_ready = is_google_flow_logged_in()
+        default_mode_idx = 0 if gf_video_ready else 1
         video_mode = st.radio(
             "Bạn muốn biến ảnh trên thành video bằng cách nào:",
             [
-                "🤖 Dùng Muse.ai tạo video chuyển động từ ảnh (Khuyên dùng - Review không lộ mặt)",
+                "🤖 Dùng Google Flow (flow.google.com) tạo video chuyển động từ ảnh (Khuyên dùng - Review không lộ mặt)",
                 "🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg - Tạo video ngay từ bộ ảnh)",
                 "🔗 Dán link video hoặc tải file MP4 có sẵn"
             ],
             index=default_mode_idx
         )
         
-        muse_prompt_text = ""
-        muse_direct_link = ""
+        flow_video_prompt_text = ""
+        flow_direct_link = ""
+        uploaded_flow_mp4 = None
         broll_url = ""
         uploaded_video = None
 
-        if "Muse.ai" in video_mode:
-            if not is_muse_logged_in():
-                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy mở thư mục dự án và bấm đúp vào file `login_muse.bat` để đăng nhập tài khoản một lần duy nhất nhé.")
+        if "Google Flow" in video_mode:
+            if not is_google_flow_logged_in():
+                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Google Flow!**\n\nBạn hãy mở thư mục dự án và bấm đúp vào file `login_google_flow.bat` để đăng nhập tài khoản Google một lần duy nhất nhé.")
             else:
-                st.success("✅ **Đã kết nối tài khoản Muse.ai!** Bot sẽ tự động lấy ảnh bạn vừa dán ở trên để tạo video chuyển động trên Muse.ai.")
+                st.success("✅ **Đã kết nối tài khoản Google Flow (flow.google.com)!** Bot sẽ tự động lấy ảnh sản phẩm ở trên đưa vào Google Flow để tạo video dọc 9:16.")
             p_feat_clean = prod_feat.strip() if prod_feat else "thiết kế cao cấp"
             has_img = bool(st.session_state.get("pasted_images") or uploaded_files)
             
-            muse_style_options = [
+            flow_style_options = [
                 "🌟 TVC Quảng Cáo Sang Trọng (Luxury Editorial TVC - 4K 60fps)",
                 "🌅 Ánh Nắng Hoàng Hôn Tự Nhiên (Golden Hour Cinematic)",
                 "🌸 Không Gian Lễ Tết & Xuân Ấm Cúng (Festive Spring Ambiance)",
@@ -1276,8 +1265,8 @@ with tab_single:
                 "🔍 Quay Cận Cảnh Chi Tiết & Chất Liệu (Macro Texture 8K)"
             ]
             selected_style_label = st.selectbox(
-                "🎨 Phong cách hình ảnh & Ánh sáng Muse.ai (Siêu chân thực):",
-                options=muse_style_options,
+                "🎨 Phong cách hình ảnh & Ánh sáng Google Flow (Siêu chân thực):",
+                options=flow_style_options,
                 index=0,
                 help="Chọn phong cách ánh sáng, bối cảnh và góc máy quay điện ảnh để AI tạo video lung linh và chân thực nhất!"
             )
@@ -1297,12 +1286,12 @@ with tab_single:
 
             col_mp_title, col_mp_regen = st.columns([1.8, 1.0])
             with col_mp_title:
-                st.markdown("##### 🎬 Prompt Tạo Video (Chuẩn kịch bản phân cảnh ChatGPT & UGC Review):")
+                st.markdown("##### 🎬 Prompt Tạo Video Google Flow (Chuẩn phân cảnh & UGC Review):")
             with col_mp_regen:
-                if st.button("🔄 Soạn lại Prompt", key="btn_regen_muse_prompt", use_container_width=True):
+                if st.button("🔄 Soạn lại Prompt", key="btn_regen_flow_video_prompt", use_container_width=True):
                     first_img = st.session_state["pasted_images"][0] if st.session_state.get("pasted_images") else None
                     curr_name = st.session_state.get("input_prod_name", "").strip() or "sản phẩm hot trend"
-                    with st.spinner("🧠 Đang soạn lại prompt điện ảnh chuẩn ChatGPT bám sát ảnh..."):
+                    with st.spinner("🧠 Đang soạn lại prompt điện ảnh chuẩn bám sát ảnh..."):
                         res_p = generate_affiliate_content_with_gemini(
                             curr_name,
                             clean_channel_name,
@@ -1323,26 +1312,34 @@ with tab_single:
                     channel=clean_channel_name
                 )
             
-            muse_prompt_text = st.text_area(
-                "Nội dung prompt tạo video phong cách ChatGPT (Storyboarding từng cảnh & UGC Review chân thực):",
+            flow_video_prompt_text = st.text_area(
+                "Nội dung prompt tạo video gửi lên Google Flow (9:16 & UGC Review chân thực):",
                 value=custom_prompt,
-                key=f"muse_prompt_textarea_{st.session_state.get('script_counter', 0)}_{chosen_style_key}",
+                key=f"flow_video_prompt_textarea_{st.session_state.get('script_counter', 0)}_{chosen_style_key}",
                 height=220,
-                help="Prompt chuẩn phân cảnh ChatGPT: Storyboard chi tiết từ Scene 1 đến Scene 6, bám sát 100% ảnh gốc, góc máy điện ảnh và yêu cầu chân thực."
+                help="Prompt phân cảnh chi tiết gửi tự động vào flow.google.com, bám sát 100% ảnh gốc."
             )
 
-            muse_direct_link = st.text_input(
-                "🔗 (Tùy chọn) Hoặc dán trực tiếp Link video đã tạo trên Muse.ai vào đây:",
-                placeholder="Ví dụ: https://muse.ai/v/...",
-                help="Nếu bạn vừa tạo video trên web Muse.ai, bạn có thể copy link dán vào đây để bot tải về và lồng tiếng ngay trong 3 giây!"
-            )
+            col_gf_link, col_gf_up = st.columns([1.2, 1.0])
+            with col_gf_link:
+                flow_direct_link = st.text_input(
+                    "🔗 (Tùy chọn) Dán link video có sẵn:",
+                    placeholder="Ví dụ: https://... (nếu đã tạo sẵn bên ngoài)",
+                    help="Nếu bạn vừa tạo sẵn video ở link khác, dán vào đây để bot tải về lồng tiếng ngay!"
+                )
+            with col_gf_up:
+                uploaded_flow_mp4 = st.file_uploader(
+                    "📁 Hoặc tải file MP4 vừa xuất từ flow.google.com:",
+                    type=["mp4", "mov"],
+                    key="uploader_flow_mp4_optional"
+                )
             st.markdown('</div>', unsafe_allow_html=True)
 
         elif "Dán link" in video_mode:
             st.markdown('<div class="broll-box">', unsafe_allow_html=True)
             broll_url = st.text_input(
-                "🔗 Dán link video (từ Muse.ai, TikTok, Douyin, YouTube Shorts):",
-                placeholder="Ví dụ: https://muse.ai/v/... hoặc link video bất kỳ"
+                "🔗 Dán link video (từ Google Flow, TikTok, Douyin, YouTube Shorts):",
+                placeholder="Dán link video bất kỳ..."
             )
             uploaded_video = st.file_uploader(
                 "📁 Hoặc tải trực tiếp file video MP4 đã có:",
@@ -1431,54 +1428,57 @@ with tab_single:
                             image_paths.append(u_path)
 
                     # 4. Dựng video theo từng chế độ đã chọn
-                    if "Muse.ai" in video_mode:
-                        if not muse_direct_link.strip() and not image_paths:
+                    if "Google Flow" in video_mode:
+                        if not uploaded_flow_mp4 and not flow_direct_link.strip() and not image_paths:
                             st.warning("⚠️ Bạn chưa dán ảnh sản phẩm nào! Vui lòng dán link Shopee hoặc bấm nút '📋 BẤM ĐỂ DÁN ẢNH' ở trên trước nhé.")
                             st.stop()
                         
-                        if not muse_direct_link.strip() and not is_muse_logged_in():
+                        if not uploaded_flow_mp4 and not flow_direct_link.strip() and not is_google_flow_logged_in():
                             st.warning(
-                                "⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\n"
-                                "- Trên môi trường Cloud hoặc chưa đăng nhập Muse.ai, bot không thể mở trình duyệt tự động.\n"
-                                "- 👉 **Khuyên dùng:** Bạn hãy chọn chế độ **'🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg - Tạo video ngay từ bộ ảnh)'** ở mục **Chọn Công Nghệ Tạo Video** phía trên để tạo ngay video dọc chất lượng cao từ bộ 4-5 ảnh Shopee/TikTok vừa lấy!\n"
-                                "- Hoặc nếu bạn đã tạo video trên web Muse.ai, hãy dán link video (https://muse.ai/v/...) vào ô link trực tiếp bên trên nhé."
+                                "⚠️ **Chưa phát hiện phiên đăng nhập Google Flow!**\n\n"
+                                "- Trên môi trường Cloud hoặc chưa đăng nhập Google Flow, bot không thể mở trình duyệt tự động.\n"
+                                "- 👉 **Khuyên dùng:** Mở `login_google_flow.bat` đăng nhập 1 lần, hoặc chọn **'🖼️ Dựng slide ảnh tĩnh (FFmpeg)'** ở trên!\n"
+                                "- Hoặc bạn có thể tải trực tiếp file MP4 vừa tạo từ `https://flow.google.com/` vào ô upload bên trên."
                             )
                             st.stop()
 
-                        muse_gen_video = None
-                        if muse_direct_link.strip():
-                            with st.spinner("📥 Đang tải video trực tiếp từ link Muse.ai..."):
-                                muse_gen_video = os.path.join(temp_dir, "muse_downloaded.mp4")
-                                download_video_from_url(muse_direct_link.strip(), muse_gen_video)
+                        flow_gen_video = None
+                        if uploaded_flow_mp4:
+                            flow_gen_video = os.path.join(temp_dir, "flow_uploaded.mp4")
+                            with open(flow_gen_video, "wb") as f_up:
+                                f_up.write(uploaded_flow_mp4.read())
+                        elif flow_direct_link.strip():
+                            with st.spinner("📥 Đang tải video trực tiếp từ link..."):
+                                flow_gen_video = os.path.join(temp_dir, "flow_downloaded.mp4")
+                                download_video_from_url(flow_direct_link.strip(), flow_gen_video)
                         else:
-                            # Chuyển TOÀN BỘ danh sách tất cả các ảnh sản phẩm người dùng đã thêm sang Muse.ai
                             img_count = len(image_paths)
                             spinner_msg = (
-                                f"🤖 Muse.ai đang tự động mở web, tải toàn bộ {img_count} ảnh sản phẩm lên và tạo video chuyển động... Vui lòng đợi trong giây lát."
+                                f"🤖 Google Flow (flow.google.com) đang tự động nạp {img_count} ảnh sản phẩm và tạo video 9:16... Vui lòng đợi trong giây lát."
                                 if img_count > 1 else
-                                "🤖 Muse.ai đang tự động mở web, tải ảnh sản phẩm lên và tạo video chuyển động... Vui lòng đợi trong giây lát."
+                                "🤖 Google Flow (flow.google.com) đang tự động nạp ảnh sản phẩm và tạo video 9:16... Vui lòng đợi trong giây lát."
                             )
                             with st.spinner(spinner_msg):
                                 try:
-                                    muse_gen_video = generate_video_from_muse(
-                                        prompt=muse_prompt_text,
+                                    flow_gen_video = generate_video_from_google_flow(
+                                        prompt=flow_video_prompt_text,
                                         image_path=image_paths,
-                                        output_path=os.path.join(temp_dir, "muse_video.mp4")
+                                        output_path=os.path.join(temp_dir, "flow_video.mp4")
                                     )
-                                except RuntimeError as muse_err:
-                                    st.error(str(muse_err))
+                                except RuntimeError as flow_err:
+                                    st.error(str(flow_err))
                                     st.stop()
 
-                        if not muse_gen_video or not os.path.exists(muse_gen_video):
-                            st.error("⚠️ Không thể tự động tạo hoặc tải video từ Muse.ai.")
-                            debug_screen = os.path.join(DIRS["temp"], "muse_current_page.png")
+                        if not flow_gen_video or not os.path.exists(flow_gen_video):
+                            st.error("⚠️ Không thể tự động tạo hoặc tải video từ Google Flow (flow.google.com).")
+                            debug_screen = os.path.join(DIRS["temp"], "google_flow_debug.png")
                             if os.path.exists(debug_screen):
-                                st.image(debug_screen, caption="Ảnh màn hình trang Muse.ai vừa mở")
-                            st.info("💡 Mẹo: Bạn có thể mở web Muse.ai tạo video, sau đó dán link video (https://muse.ai/v/...) vào ô bên trên để bot tải về và lồng tiếng tự động ngay!")
+                                st.image(debug_screen, caption="Ảnh màn hình trang Google Flow vừa mở")
+                            st.info("💡 Mẹo: Bạn có thể tự tạo video trên https://flow.google.com/, tải MP4 về rồi chọn ngay ở ô '📁 Tải file MP4 vừa xuất từ flow.google.com' bên trên để bot lồng tiếng tự động!")
                             st.stop()
                         
                         render_broll_video(
-                            video_path=muse_gen_video,
+                            video_path=flow_gen_video,
                             audio_path=audio_path,
                             subtitle_path=active_subtitles,
                             output_video_path=output_video_path,
