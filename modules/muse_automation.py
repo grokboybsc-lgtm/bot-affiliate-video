@@ -72,7 +72,16 @@ def _parse_playwright_proxy(proxy_str: str) -> dict | None:
     return cfg
 
 
-def launch_muse_chrome_window() -> bool:
+def has_muse_extensions() -> bool:
+    """Kiểm tra xem profile Muse.ai đã cài Extension (như VPN Extension) hay chưa."""
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ext_dir = os.path.join(base_dir, "muse_profile", "Default", "Extensions")
+    if not os.path.exists(ext_dir):
+        return False
+    return any(not name.startswith("Temp") for name in os.listdir(ext_dir))
+
+
+def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
     """Mở cửa sổ Chrome riêng của Muse.ai (cổng 9222) để bật VPN Extension hoặc đăng nhập."""
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "muse_profile")
@@ -95,6 +104,8 @@ def launch_muse_chrome_window() -> bool:
         if proxy_cfg:
             cmd.append(f"--proxy-server={proxy_cfg['server']}")
     cmd.append("https://muse.ai/library/media?view=video")
+    if open_vpn_store and not has_muse_extensions():
+        cmd.append("https://chromewebstore.google.com/search/Browsec%20VPN")
 
     creation_flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
     subprocess.Popen(cmd, creationflags=creation_flags)
@@ -196,7 +207,9 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
 
             try:
                 context = p.chromium.launch_persistent_context(**launch_args)
-                print("[Muse Bot] Đã khởi động Chrome ngầm với profile người dùng.")
+                print(f"[Muse Bot] Đã khởi động Chrome ({'hiển thị VPN' if use_visible else 'ngầm'}) với profile người dùng.")
+                if use_visible:
+                    time.sleep(3.5)  # Chờ VPN Extension tự kết nối trước khi vào Muse.ai
             except Exception as launch_err:
                 print(f"[Muse Bot] Thử giải phóng tiến trình cũ: {launch_err}")
                 if "Executable doesn't exist" in str(launch_err) or "playwright install" in str(launch_err):
