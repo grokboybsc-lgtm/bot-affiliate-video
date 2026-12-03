@@ -1,9 +1,11 @@
 import os
 import sys
+import json
 import time
 import base64
 import subprocess
 from datetime import datetime
+from urllib.parse import urlparse
 
 try:
     from playwright.sync_api import sync_playwright
@@ -14,6 +16,89 @@ except (ImportError, ModuleNotFoundError):
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import DIRS
+
+MUSE_CONFIG_PATH = os.path.join(DIRS["assets"], "muse_settings.json")
+
+
+def load_muse_network_config() -> dict:
+    """Tải cấu hình mạng riêng (Proxy / Chế độ VPN Extension) cho Muse.ai."""
+    default_cfg = {"proxy": "", "use_visible_browser": False}
+    if os.path.exists(MUSE_CONFIG_PATH):
+        try:
+            with open(MUSE_CONFIG_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return {
+                    "proxy": str(data.get("proxy", "") or "").strip(),
+                    "use_visible_browser": bool(data.get("use_visible_browser", False))
+                }
+        except Exception:
+            pass
+    return default_cfg
+
+
+def save_muse_network_config(proxy: str = "", use_visible_browser: bool = False):
+    """Lưu cấu hình Proxy / VPN Extension riêng cho Muse.ai."""
+    os.makedirs(os.path.dirname(MUSE_CONFIG_PATH), exist_ok=True)
+    with open(MUSE_CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "proxy": (proxy or "").strip(),
+                "use_visible_browser": bool(use_visible_browser)
+            },
+            f,
+            ensure_ascii=False,
+            indent=2
+        )
+
+
+def _parse_playwright_proxy(proxy_str: str) -> dict | None:
+    """Chuẩn hóa chuỗi proxy (http/socks5, có hoặc không có user:pass) cho Playwright."""
+    raw = (proxy_str or "").strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    parsed = urlparse(raw)
+    if not parsed.hostname:
+        return None
+    server = f"{parsed.scheme}://{parsed.hostname}"
+    if parsed.port:
+        server += f":{parsed.port}"
+    cfg = {"server": server}
+    if parsed.username:
+        cfg["username"] = parsed.username
+    if parsed.password:
+        cfg["password"] = parsed.password
+    return cfg
+
+
+def launch_muse_chrome_window() -> bool:
+    """Mở cửa sổ Chrome riêng của Muse.ai (cổng 9222) để bật VPN Extension hoặc đăng nhập."""
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    profile_dir = os.path.join(base_dir, "muse_profile")
+    chrome_exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    if not os.path.exists(chrome_exe):
+        chrome_exe = r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
+    if not os.path.exists(chrome_exe):
+        return False
+
+    net_cfg = load_muse_network_config()
+    cmd = [
+        chrome_exe,
+        "--remote-debugging-port=9222",
+        f"--user-data-dir={profile_dir}",
+        "--disable-blink-features=AutomationControlled",
+        "--start-maximized",
+    ]
+    if net_cfg.get("proxy"):
+        proxy_cfg = _parse_playwright_proxy(net_cfg["proxy"])
+        if proxy_cfg:
+            cmd.append(f"--proxy-server={proxy_cfg['server']}")
+    cmd.append("https://muse.ai/library/media?view=video")
+
+    creation_flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
+    subprocess.Popen(cmd, creationflags=creation_flags)
+    return True
 
 def is_muse_logged_in() -> bool:
     """Kiểm tra xem thư mục profile của Muse đã tồn tại hay chưa"""
@@ -90,9 +175,13 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
         # 2. Nếu chưa có kết nối, tự động dọn dẹp và khởi động trình duyệt
         if not context:
             _clean_zombie_chrome(profile_dir)
+            net_cfg = load_muse_network_config()
+            use_visible = bool(net_cfg.get("use_visible_browser", False))
+            proxy_cfg = _parse_playwright_proxy(net_cfg.get("proxy", ""))
+
             launch_args = {
                 "user_data_dir": profile_dir,
-                "headless": True, # Chạy ngầm mượt mà
+                "headless": not use_visible,
                 "args": [
                     "--no-sandbox",
                     "--disable-gpu",
@@ -100,6 +189,8 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
                     "--remote-debugging-port=9222"
                 ]
             }
+            if proxy_cfg:
+                launch_args["proxy"] = proxy_cfg
             if os.path.exists(chrome_exe):
                 launch_args["executable_path"] = chrome_exe
 

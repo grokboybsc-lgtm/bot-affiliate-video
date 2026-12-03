@@ -23,7 +23,13 @@ from modules.ai_copywriter import (
     compose_post_caption,
     VIDEO_STYLES
 )
-from modules.muse_automation import is_muse_logged_in, generate_video_from_muse
+from modules.muse_automation import (
+    is_muse_logged_in,
+    generate_video_from_muse,
+    load_muse_network_config,
+    save_muse_network_config,
+    launch_muse_chrome_window
+)
 from modules.character_manager import get_channel_slug
 from modules.gemini_engine import (
     get_gemini_api_key,
@@ -1263,9 +1269,40 @@ with tab_single:
         if "Muse.ai" in video_mode:
             st.markdown('<div class="broll-box">', unsafe_allow_html=True)
             if not is_muse_logged_in():
-                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy mở thư mục dự án và bấm đúp vào file `login_muse.bat` để đăng nhập tài khoản một lần duy nhất nhé.")
+                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy bấm nút **🚀 Mở Chrome Muse.ai** bên dưới (hoặc mở `login_muse.bat`) để đăng nhập và bật VPN 1 lần nhé.")
             else:
                 st.success("✅ **Đã kết nối tài khoản Muse.ai!** Bot sẽ tự động lấy ảnh bạn vừa dán ở trên để tạo video chuyển động trên Muse.ai.")
+
+            with st.expander("🌐 Mẹo Fake VPN Riêng Cho Muse.ai (Không ảnh hưởng Shopee / TikTok)", expanded=False):
+                st.caption(
+                    "💡 **Cách dùng sướng nhất:** Không cần bật VPN toàn máy (dễ làm chậm/chặn Shopee & TikTok). "
+                    "Bạn chỉ cần bấm nút bên dưới mở cửa sổ Chrome riêng của Muse.ai, cài 1 tiện ích VPN miễn phí "
+                    "(như **Urban VPN** hoặc **Browsec**) chọn nước **Mỹ / Singapore** rồi thu nhỏ lại — bot sẽ tự chạy qua cửa sổ đó!"
+                )
+                muse_net_cfg = load_muse_network_config()
+                col_mv1, col_mv2 = st.columns([1.2, 1.4])
+                with col_mv1:
+                    if st.button("🚀 Mở Chrome Muse.ai (Để bật VPN)", key="btn_open_muse_chrome_vpn", use_container_width=True):
+                        if launch_muse_chrome_window():
+                            st.toast("🚀 Đã mở Chrome Muse.ai (cổng 9222)! Hãy bật VPN Extension trong cửa sổ đó rồi thu nhỏ xuống nhé.", icon="🌐")
+                        else:
+                            st.error("❌ Không tìm thấy Google Chrome trên máy tính.")
+                with col_mv2:
+                    muse_visible_cb = st.checkbox(
+                        "🪟 Luôn hiện Chrome khi chạy Muse (để Extension VPN hoạt động)",
+                        value=muse_net_cfg.get("use_visible_browser", False),
+                        key="cb_muse_visible_vpn"
+                    )
+                muse_proxy_in = st.text_input(
+                    "Hoặc dán Proxy riêng cho Muse.ai (nếu có, ví dụ: http://127.0.0.1:7890 hoặc socks5://ip:port):",
+                    value=muse_net_cfg.get("proxy", ""),
+                    placeholder="Để trống nếu dùng VPN Extension hoặc chạy trực tiếp",
+                    key="input_muse_proxy"
+                )
+                if st.button("💾 Lưu Cài Đặt VPN/Proxy Muse.ai", key="btn_save_muse_net"):
+                    save_muse_network_config(proxy=muse_proxy_in, use_visible_browser=muse_visible_cb)
+                    st.toast("✅ Đã lưu cấu hình mạng riêng cho Muse.ai!", icon="💾")
+                    st.rerun()
 
             p_feat_clean = prod_feat.strip() if prod_feat else "thiết kế cao cấp"
             has_img = bool(st.session_state.get("pasted_images") or uploaded_files)
