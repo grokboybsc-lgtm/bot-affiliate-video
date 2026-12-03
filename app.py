@@ -23,14 +23,7 @@ from modules.ai_copywriter import (
     compose_post_caption,
     VIDEO_STYLES
 )
-from modules.muse_automation import (
-    is_muse_logged_in,
-    is_urban_vpn_installed,
-    generate_video_from_muse,
-    load_muse_network_config,
-    save_muse_network_config,
-    launch_muse_chrome_window
-)
+from modules.muse_automation import is_muse_logged_in, generate_video_from_muse
 from modules.character_manager import get_channel_slug
 from modules.gemini_engine import (
     get_gemini_api_key,
@@ -1269,58 +1262,9 @@ with tab_single:
 
         if "Muse.ai" in video_mode:
             if not is_muse_logged_in():
-                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy bấm nút **🚀 Mở Chrome Muse.ai** bên dưới (hoặc mở `login_muse.bat`) để đăng nhập và bật VPN 1 lần nhé.")
+                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy mở thư mục dự án và bấm đúp vào file `login_muse.bat` (nhớ bật VPN trước) để đăng nhập tài khoản một lần duy nhất nhé.")
             else:
                 st.success("✅ **Đã kết nối tài khoản Muse.ai!** Bot sẽ tự động lấy ảnh bạn vừa dán ở trên để tạo video chuyển động trên Muse.ai.")
-
-            urban_ready = is_urban_vpn_installed()
-            muse_net_cfg = load_muse_network_config()
-            if muse_net_cfg.get("require_urban_vpn", True) and not muse_net_cfg.get("proxy"):
-                if urban_ready:
-                    st.info("🛡️ **Bảo vệ Chống Ban Đang BẬT:** Bot sẽ tự kiểm tra & bật **Urban VPN** trước khi mở Muse.ai (chặn truy cập nếu IP còn ở VN).")
-                else:
-                    st.warning("⚠️ **Chưa cài Urban VPN trong Chrome Muse.ai!** Bấm nút bên dưới để cài **Urban VPN** 1 lần rồi mới mở Muse.ai nhé (tránh bị ban nick).")
-
-            with st.expander("🌐 Bảo Vệ Urban VPN Riêng Cho Muse.ai (Chống Ban 100%)", expanded=not urban_ready):
-                st.caption(
-                    "💡 **Cơ chế chống ban an toàn:** Bot sẽ kiểm tra IP trình duyệt trước mỗi lần tạo video — "
-                    "nếu Urban VPN chưa bật (IP vẫn ở Việt Nam), bot sẽ tự bấm bật Urban VPN hoặc dừng lại, tuyệt đối không để lộ IP VN vào Muse.ai!"
-                )
-                col_mv1, col_mv2 = st.columns([1.2, 1.4])
-                with col_mv1:
-                    btn_vpn_label = "🚀 Mở Chrome Muse.ai (Bật Urban VPN)" if urban_ready else "🛡️ Mở Chrome Cài Urban VPN Ngay"
-                    if st.button(btn_vpn_label, key="btn_open_muse_chrome_vpn", use_container_width=True):
-                        if launch_muse_chrome_window():
-                            st.success("🚀 Đã bật & đẩy cửa sổ Chrome riêng của Muse.ai lên trên cùng màn hình! Hãy nhìn sang cửa sổ Chrome mới vừa hiện ra nhé.")
-                            st.toast("🚀 Đã đẩy Chrome Muse.ai lên màn hình!", icon="🛡️")
-                        else:
-                            st.error("❌ Không tìm thấy Google Chrome trên máy tính.")
-                with col_mv2:
-                    muse_urban_cb = st.checkbox(
-                        "🛡️ Bắt buộc bật Urban VPN trước khi vào Muse.ai (Chống ban)",
-                        value=muse_net_cfg.get("require_urban_vpn", True),
-                        key="cb_muse_require_urban_vpn"
-                    )
-                    muse_visible_cb = st.checkbox(
-                        "🪟 Hiện Chrome khi chạy Muse (để chạy Extension VPN)",
-                        value=muse_net_cfg.get("use_visible_browser", True),
-                        key="cb_muse_visible_vpn"
-                    )
-                muse_proxy_in = st.text_input(
-                    "Hoặc dán Proxy riêng cho Muse.ai (nếu có, ví dụ: http://127.0.0.1:7890 hoặc socks5://ip:port):",
-                    value=muse_net_cfg.get("proxy", ""),
-                    placeholder="Để trống nếu dùng Urban VPN Extension",
-                    key="input_muse_proxy"
-                )
-                if st.button("💾 Lưu Cài Đặt VPN/Proxy Muse.ai", key="btn_save_muse_net"):
-                    save_muse_network_config(
-                        proxy=muse_proxy_in,
-                        use_visible_browser=muse_visible_cb,
-                        require_urban_vpn=muse_urban_cb
-                    )
-                    st.toast("✅ Đã lưu cấu hình bảo vệ Urban VPN cho Muse.ai!", icon="🛡️")
-                    st.rerun()
-
             p_feat_clean = prod_feat.strip() if prod_feat else "thiết kế cao cấp"
             has_img = bool(st.session_state.get("pasted_images") or uploaded_files)
             
@@ -1521,8 +1465,8 @@ with tab_single:
                                         image_path=image_paths,
                                         output_path=os.path.join(temp_dir, "muse_video.mp4")
                                     )
-                                except RuntimeError as muse_guard_err:
-                                    st.error(str(muse_guard_err))
+                                except RuntimeError as muse_err:
+                                    st.error(str(muse_err))
                                     st.stop()
 
                         if not muse_gen_video or not os.path.exists(muse_gen_video):
