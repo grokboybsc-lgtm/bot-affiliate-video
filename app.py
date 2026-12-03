@@ -1262,7 +1262,7 @@ with tab_single:
 
         if "Muse.ai" in video_mode:
             if not is_muse_logged_in():
-                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy mở thư mục dự án và bấm đúp vào file `login_muse.bat` (nhớ bật VPN trước) để đăng nhập tài khoản một lần duy nhất nhé.")
+                st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy mở thư mục dự án và bấm đúp vào file `login_muse.bat` để đăng nhập tài khoản một lần duy nhất nhé.")
             else:
                 st.success("✅ **Đã kết nối tài khoản Muse.ai!** Bot sẽ tự động lấy ảnh bạn vừa dán ở trên để tạo video chuyển động trên Muse.ai.")
             p_feat_clean = prod_feat.strip() if prod_feat else "thiết kế cao cấp"

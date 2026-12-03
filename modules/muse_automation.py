@@ -78,7 +78,7 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
         context = None
         is_cdp = False
 
-        # 1. Kết nối qua cổng CDP 9222 nếu Chrome đang mở sẵn (ví dụ người dùng tự bật VPN qua login_muse.bat)
+        # 1. Kết nối qua cổng CDP 9222 nếu Chrome đang mở sẵn
         try:
             browser = p.chromium.connect_over_cdp("http://localhost:9222")
             context = browser.contexts[0] if browser.contexts else browser.new_context()
