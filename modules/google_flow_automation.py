@@ -492,7 +492,7 @@ def _open_flow_project(page) -> None:
 
 
 def _configure_flow_video_settings(page) -> None:
-    """Bật chế độ tạo Video, Thành phần (Ingredients), tỷ lệ dọc 9:16 và số lượng x1."""
+    """Bật chế độ tạo Video (Omni 1.2 Flash, Thành phần, tỷ lệ 9:16, x1 kết quả)."""
     settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]").first
     if not settings_btn.is_visible(timeout=4000):
         return
@@ -508,6 +508,26 @@ def _configure_flow_video_settings(page) -> None:
                     time.sleep(0.35)
         except Exception:
             pass
+
+    # Đảm bảo mô hình là Omni 1.2 Flash
+    try:
+        mbtn = page.locator(".cdk-overlay-container button[aria-label='Chọn nhóm mô hình']").first
+        if mbtn.count() > 0 and mbtn.is_visible(timeout=1500):
+            if "Omni 1.2 Flash" not in (mbtn.inner_text() or ""):
+                mbtn.click()
+                time.sleep(0.4)
+                omni_opt = page.locator(".cdk-overlay-container button:has-text('Omni 1.2 Flash')").last
+                if omni_opt.count() > 0 and omni_opt.is_visible(timeout=1500):
+                    omni_opt.click()
+                    time.sleep(0.35)
+                    # Xác nhận lại 9:16 và x1 sau khi đổi mô hình
+                    for opt_text in ["9:16", "x1"]:
+                        opt = page.locator(f".cdk-overlay-container [role='radio']:has-text('{opt_text}')").first
+                        if opt.count() > 0 and opt.is_visible(timeout=1000) and opt.get_attribute("aria-checked") != "true":
+                            opt.click()
+                            time.sleep(0.25)
+    except Exception:
+        pass
 
     page.keyboard.press("Escape")
     time.sleep(0.5)
