@@ -18,32 +18,44 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import DIRS
 
 MUSE_CONFIG_PATH = os.path.join(DIRS["assets"], "muse_settings.json")
+URBAN_VPN_EXT_ID = "eppiocemhmnlbhjplcgkofciiegomcon"
+URBAN_VPN_STORE_URL = f"https://chromewebstore.google.com/detail/urban-vpn-proxy/{URBAN_VPN_EXT_ID}"
+BUILTIN_CHROME_EXT_IDS = {
+    "ghbmnnjooekpmoecnnnilnnbdlolhkhi",  # Google Docs Offline
+    "nmmhkkegccagdldgiimedpiccmgmieda",  # Chrome Web Store Payments
+}
 
 
 def load_muse_network_config() -> dict:
-    """Tải cấu hình mạng riêng (Proxy / Chế độ VPN Extension) cho Muse.ai."""
-    default_cfg = {"proxy": "", "use_visible_browser": False}
+    """Tải cấu hình mạng riêng (Proxy / Urban VPN / Chế độ hiển thị Chrome) cho Muse.ai."""
+    default_cfg = {"proxy": "", "use_visible_browser": True, "require_urban_vpn": True}
     if os.path.exists(MUSE_CONFIG_PATH):
         try:
             with open(MUSE_CONFIG_PATH, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 return {
                     "proxy": str(data.get("proxy", "") or "").strip(),
-                    "use_visible_browser": bool(data.get("use_visible_browser", False))
+                    "use_visible_browser": bool(data.get("use_visible_browser", True)),
+                    "require_urban_vpn": bool(data.get("require_urban_vpn", True)),
                 }
         except Exception:
             pass
     return default_cfg
 
 
-def save_muse_network_config(proxy: str = "", use_visible_browser: bool = False):
-    """Lưu cấu hình Proxy / VPN Extension riêng cho Muse.ai."""
+def save_muse_network_config(
+    proxy: str = "",
+    use_visible_browser: bool = True,
+    require_urban_vpn: bool = True
+):
+    """Lưu cấu hình Proxy / Urban VPN riêng cho Muse.ai."""
     os.makedirs(os.path.dirname(MUSE_CONFIG_PATH), exist_ok=True)
     with open(MUSE_CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(
             {
                 "proxy": (proxy or "").strip(),
-                "use_visible_browser": bool(use_visible_browser)
+                "use_visible_browser": bool(use_visible_browser),
+                "require_urban_vpn": bool(require_urban_vpn),
             },
             f,
             ensure_ascii=False,
@@ -72,23 +84,74 @@ def _parse_playwright_proxy(proxy_str: str) -> dict | None:
     return cfg
 
 
+def is_urban_vpn_installed() -> bool:
+    """Kiểm tra Urban VPN Extension (eppiocemhmnlbhjplcgkofciiegomcon) đã cài trong muse_profile chưa."""
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ext_root = os.path.join(base_dir, "muse_profile", "Default", "Extensions", URBAN_VPN_EXT_ID)
+    if not os.path.exists(ext_root):
+        return False
+    for entry in os.listdir(ext_root):
+        manifest_path = os.path.join(ext_root, entry, "manifest.json")
+        if os.path.exists(manifest_path):
+            return True
+    return False
+
+
+def _get_urban_vpn_popup_url() -> str:
+    """Lấy đường dẫn trang popup của Urban VPN từ manifest.json."""
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ext_root = os.path.join(base_dir, "muse_profile", "Default", "Extensions", URBAN_VPN_EXT_ID)
+    if os.path.exists(ext_root):
+        for entry in sorted(os.listdir(ext_root), reverse=True):
+            manifest_path = os.path.join(ext_root, entry, "manifest.json")
+            if os.path.exists(manifest_path):
+                try:
+                    with open(manifest_path, "r", encoding="utf-8") as f:
+                        mf = json.load(f)
+                    popup = (
+                        mf.get("action", {}).get("default_popup")
+                        or mf.get("browser_action", {}).get("default_popup")
+                        or "popup/index.html"
+                    ).lstrip("/")
+                    return f"chrome-extension://{URBAN_VPN_EXT_ID}/{popup}"
+                except Exception:
+                    pass
+    return f"chrome-extension://{URBAN_VPN_EXT_ID}/popup/index.html"
+
+
 def has_muse_extensions() -> bool:
-    """Kiểm tra xem profile Muse.ai đã cài Extension (như VPN Extension) hay chưa."""
+    """Kiểm tra xem profile Muse.ai đã cài Extension bên ngoài (như Urban VPN) hay chưa."""
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ext_dir = os.path.join(base_dir, "muse_profile", "Default", "Extensions")
     if not os.path.exists(ext_dir):
         return False
-    return any(not name.startswith("Temp") for name in os.listdir(ext_dir))
+    return any(
+        not name.startswith("Temp") and name not in BUILTIN_CHROME_EXT_IDS
+        for name in os.listdir(ext_dir)
+    )
+
+
+def _find_chrome_exe() -> str:
+    candidates = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return ""
 
 
 def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
-    """Mở cửa sổ Chrome riêng của Muse.ai (cổng 9222) để bật VPN Extension hoặc đăng nhập."""
+    """
+    Mở cửa sổ Chrome riêng của Muse.ai (cổng 9222):
+    - Nếu chưa cài Urban VPN: chỉ mở trang cài Urban VPN (KHÔNG vào muse.ai trước để tránh ban).
+    - Nếu đã cài Urban VPN: mở popup Urban VPN để kiểm tra/bật rồi mới mở Muse.ai.
+    """
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "muse_profile")
-    chrome_exe = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-    if not os.path.exists(chrome_exe):
-        chrome_exe = r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
-    if not os.path.exists(chrome_exe):
+    chrome_exe = _find_chrome_exe()
+    if not chrome_exe:
         return False
 
     net_cfg = load_muse_network_config()
@@ -103,9 +166,13 @@ def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
         proxy_cfg = _parse_playwright_proxy(net_cfg["proxy"])
         if proxy_cfg:
             cmd.append(f"--proxy-server={proxy_cfg['server']}")
-    cmd.append("https://muse.ai/library/media?view=video")
-    if open_vpn_store and not has_muse_extensions():
-        cmd.append("https://chromewebstore.google.com/search/Browsec%20VPN")
+
+    if not is_urban_vpn_installed() and open_vpn_store:
+        cmd.append(URBAN_VPN_STORE_URL)
+    elif is_urban_vpn_installed() and net_cfg.get("require_urban_vpn", True):
+        cmd.append(_get_urban_vpn_popup_url())
+    else:
+        cmd.append("https://muse.ai/library/media?view=video")
 
     creation_flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
     subprocess.Popen(cmd, creationflags=creation_flags)
@@ -130,6 +197,105 @@ def _clean_zombie_chrome(profile_dir: str):
                 os.remove(fpath)
             except Exception:
                 pass
+
+def _check_browser_ip_country(context) -> tuple[str, str]:
+    """Kiểm tra IP và mã quốc gia thực tế bên trong trình duyệt (ví dụ 'US', 'SG', 'VN')."""
+    chk_page = None
+    try:
+        chk_page = context.new_page()
+        for endpoint in ["https://api.country.is/", "https://ipwho.is/"]:
+            try:
+                chk_page.goto(endpoint, wait_until="domcontentloaded", timeout=12000)
+                body = chk_page.inner_text("body")
+                data = json.loads(body)
+                country = str(data.get("country") or data.get("country_code") or "").strip().upper()
+                ip = str(data.get("ip") or "").strip()
+                if country:
+                    return country, ip
+            except Exception:
+                continue
+    except Exception:
+        pass
+    finally:
+        if chk_page:
+            try:
+                chk_page.close()
+            except Exception:
+                pass
+    return "", ""
+
+
+def _ensure_urban_vpn_connected(context) -> tuple[bool, str]:
+    """
+    Kiểm tra IP trình duyệt trước khi vào Muse.ai:
+    - Nếu đang là IP Việt Nam (hoặc chưa bật Urban VPN), tự mở popup Urban VPN để bấm kết nối.
+    - Xác minh lại IP đã đổi sang nước ngoài mới cho phép tiếp tục (chống ban 100%).
+    """
+    country, ip = _check_browser_ip_country(context)
+    if country and country != "VN":
+        print(f"[Muse Anti-Ban] ✅ Urban VPN đang BẬT ({country} - {ip}). An toàn để vào Muse.ai!")
+        return True, f"{country} ({ip})"
+
+    print(f"[Muse Anti-Ban] ⚠️ Phát hiện IP hiện tại là '{country or 'Unknown'}' ({ip}). Đang tự động mở & bật Urban VPN...")
+    popup_url = _get_urban_vpn_popup_url()
+    vpn_page = None
+    try:
+        vpn_page = context.new_page()
+        vpn_page.goto(popup_url, wait_until="domcontentloaded", timeout=15000)
+        time.sleep(2.5)
+
+        # Tự bấm nút đồng ý điều khoản nếu là lần mở đầu
+        for agree_sel in [
+            'button:has-text("Agree")',
+            'button:has-text("Accept")',
+            'button:has-text("Continue")',
+            'button:has-text("Got it")',
+        ]:
+            try:
+                btn = vpn_page.locator(agree_sel).first
+                if btn.is_visible(timeout=800):
+                    btn.click()
+                    time.sleep(1.5)
+            except Exception:
+                pass
+
+        # Tự bấm nút nguồn / Play để bật Urban VPN
+        clicked_connect = False
+        for play_sel in [
+            '.play-button',
+            '[class*="play-button"]',
+            '[class*="PlayButton"]',
+            'button[class*="connect"]',
+            '[class*="power"]',
+            'button',
+        ]:
+            try:
+                el = vpn_page.locator(play_sel).first
+                if el.is_visible(timeout=1000):
+                    el.click()
+                    clicked_connect = True
+                    break
+            except Exception:
+                pass
+
+        if clicked_connect:
+            for _ in range(5):
+                time.sleep(2.0)
+                country, ip = _check_browser_ip_country(context)
+                if country and country != "VN":
+                    print(f"[Muse Anti-Ban] 🎉 Đã tự bật Urban VPN thành công ({country} - {ip})!")
+                    return True, f"{country} ({ip})"
+    except Exception as e:
+        print(f"[Muse Anti-Ban] Lỗi khi thao tác popup Urban VPN: {e}")
+    finally:
+        if vpn_page:
+            try:
+                vpn_page.close()
+            except Exception:
+                pass
+
+    return False, f"{country or 'Không rõ'} ({ip or 'N/A'})"
+
 
 def generate_video_from_muse(prompt: str, image_path: str = None, output_path: str = None, timeout_seconds: int = 180) -> str:
     """
@@ -175,6 +341,18 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
         is_cdp = False
 
         # 1. Kết nối qua cổng CDP 9222 nếu Chrome đang mở sẵn
+        net_cfg = load_muse_network_config()
+        require_urban = bool(net_cfg.get("require_urban_vpn", True)) and not bool(net_cfg.get("proxy"))
+        use_visible = bool(net_cfg.get("use_visible_browser", True)) or require_urban
+        proxy_cfg = _parse_playwright_proxy(net_cfg.get("proxy", ""))
+
+        if require_urban and not is_urban_vpn_installed():
+            raise RuntimeError(
+                "🛡️ [CHỐNG BAN MUSE.AI] Chưa cài tiện ích Urban VPN trong Chrome Muse.ai! "
+                "Bot đã chặn không cho vào Muse.ai để bảo vệ tài khoản của bạn. "
+                "Hãy bấm nút '🚀 Mở Chrome Muse.ai (Để bật VPN)' cài Urban VPN xong rồi bật lên nhé!"
+            )
+
         try:
             browser = p.chromium.connect_over_cdp("http://localhost:9222")
             context = browser.contexts[0] if browser.contexts else browser.new_context()
@@ -183,49 +361,83 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
         except Exception:
             pass
 
-        # 2. Nếu chưa có kết nối, tự động dọn dẹp và khởi động trình duyệt
+        # 2. Nếu chưa có kết nối:
+        #    - Khi yêu cầu Urban VPN hoặc hiện Chrome: mở Google Chrome thật (giúp Extension chạy ổn định 100%) rồi nối CDP 9222.
+        #    - Nếu dùng Proxy hoặc chạy ngầm không Extension: khởi động Playwright persistent context.
         if not context:
             _clean_zombie_chrome(profile_dir)
-            net_cfg = load_muse_network_config()
-            use_visible = bool(net_cfg.get("use_visible_browser", False))
-            proxy_cfg = _parse_playwright_proxy(net_cfg.get("proxy", ""))
-
-            launch_args = {
-                "user_data_dir": profile_dir,
-                "headless": not use_visible,
-                "args": [
-                    "--no-sandbox",
-                    "--disable-gpu",
+            if use_visible and os.path.exists(chrome_exe):
+                cmd = [
+                    chrome_exe,
+                    "--remote-debugging-port=9222",
+                    f"--user-data-dir={profile_dir}",
                     "--disable-blink-features=AutomationControlled",
-                    "--remote-debugging-port=9222"
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "about:blank",
                 ]
-            }
-            if proxy_cfg:
-                launch_args["proxy"] = proxy_cfg
-            if os.path.exists(chrome_exe):
-                launch_args["executable_path"] = chrome_exe
+                if proxy_cfg:
+                    cmd.append(f"--proxy-server={proxy_cfg['server']}")
+                creation_flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
+                subprocess.Popen(cmd, creationflags=creation_flags)
+                for _ in range(16):
+                    time.sleep(0.5)
+                    try:
+                        browser = p.chromium.connect_over_cdp("http://localhost:9222")
+                        context = browser.contexts[0] if browser.contexts else browser.new_context()
+                        is_cdp = True
+                        print("[Muse Bot] Đã khởi động Chrome thật (hỗ trợ Urban VPN) qua cổng 9222.")
+                        break
+                    except Exception:
+                        pass
 
-            try:
-                context = p.chromium.launch_persistent_context(**launch_args)
-                print(f"[Muse Bot] Đã khởi động Chrome ({'hiển thị VPN' if use_visible else 'ngầm'}) với profile người dùng.")
-                if use_visible:
-                    time.sleep(3.5)  # Chờ VPN Extension tự kết nối trước khi vào Muse.ai
-            except Exception as launch_err:
-                print(f"[Muse Bot] Thử giải phóng tiến trình cũ: {launch_err}")
-                if "Executable doesn't exist" in str(launch_err) or "playwright install" in str(launch_err):
-                    print(f"[Muse Bot] Trình duyệt Playwright chưa được cài đặt trên môi trường này.")
-                    return None
-                try:
-                    subprocess.run(["taskkill", "/F", "/IM", "chrome.exe", "/T"], capture_output=True, timeout=3)
-                    time.sleep(1.5)
-                except Exception:
-                    pass
-                _clean_zombie_chrome(profile_dir)
+            if not context:
+                launch_args = {
+                    "user_data_dir": profile_dir,
+                    "headless": not use_visible,
+                    "ignore_default_args": ["--disable-extensions"] if use_visible else None,
+                    "args": [
+                        "--no-sandbox",
+                        "--disable-gpu",
+                        "--disable-blink-features=AutomationControlled",
+                        "--remote-debugging-port=9222"
+                    ]
+                }
+                if launch_args["ignore_default_args"] is None:
+                    del launch_args["ignore_default_args"]
+                if proxy_cfg:
+                    launch_args["proxy"] = proxy_cfg
+                if os.path.exists(chrome_exe):
+                    launch_args["executable_path"] = chrome_exe
+
                 try:
                     context = p.chromium.launch_persistent_context(**launch_args)
-                except Exception as final_err:
-                    print(f"[Muse Bot] Không thể khởi động Chrome: {final_err}")
-                    return None
+                    print(f"[Muse Bot] Đã khởi động Chrome ({'hiển thị VPN' if use_visible else 'ngầm'}) với profile người dùng.")
+                except Exception as launch_err:
+                    print(f"[Muse Bot] Thử giải phóng tiến trình cũ: {launch_err}")
+                    if "Executable doesn't exist" in str(launch_err) or "playwright install" in str(launch_err):
+                        print(f"[Muse Bot] Trình duyệt Playwright chưa được cài đặt trên môi trường này.")
+                        return None
+                    try:
+                        subprocess.run(["taskkill", "/F", "/IM", "chrome.exe", "/T"], capture_output=True, timeout=3)
+                        time.sleep(1.5)
+                    except Exception:
+                        pass
+                    _clean_zombie_chrome(profile_dir)
+                    try:
+                        context = p.chromium.launch_persistent_context(**launch_args)
+                    except Exception as final_err:
+                        print(f"[Muse Bot] Không thể khởi động Chrome: {final_err}")
+                        return None
+
+        # 2.5 KIỂM TRA & BẬT URBAN VPN TRƯỚC KHI ĐƯỢC PHÉP VÀO MUSE.AI (CHỐNG BAN 100%)
+        if require_urban:
+            vpn_ok, vpn_info = _ensure_urban_vpn_connected(context)
+            if not vpn_ok:
+                raise RuntimeError(
+                    f"🛡️ [CHỐNG BAN MUSE.AI] Đã DỪNG truy cập Muse.ai vì Urban VPN chưa bật (IP hiện tại: {vpn_info}). "
+                    f"Hãy bấm bật Urban VPN (chọn US / Singapore) trong cửa sổ Chrome Muse.ai rồi bấm tạo video lại nhé!"
+                )
 
         # 3. Mở trang quản lý media của Muse.ai
         page = None
