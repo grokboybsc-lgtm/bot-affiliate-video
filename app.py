@@ -1268,7 +1268,6 @@ with tab_single:
         uploaded_video = None
 
         if "Muse.ai" in video_mode:
-            st.markdown('<div class="broll-box">', unsafe_allow_html=True)
             if not is_muse_logged_in():
                 st.warning("⚠️ **Chưa phát hiện phiên đăng nhập Muse.ai!**\n\nBạn hãy bấm nút **🚀 Mở Chrome Muse.ai** bên dưới (hoặc mở `login_muse.bat`) để đăng nhập và bật VPN 1 lần nhé.")
             else:
@@ -1292,7 +1291,8 @@ with tab_single:
                     btn_vpn_label = "🚀 Mở Chrome Muse.ai (Bật Urban VPN)" if urban_ready else "🛡️ Mở Chrome Cài Urban VPN Ngay"
                     if st.button(btn_vpn_label, key="btn_open_muse_chrome_vpn", use_container_width=True):
                         if launch_muse_chrome_window():
-                            st.toast("🚀 Đã mở Chrome Muse.ai (cổng 9222)! Hãy cài/bật Urban VPN rồi thu nhỏ xuống nhé.", icon="🛡️")
+                            st.success("🚀 Đã bật & đẩy cửa sổ Chrome riêng của Muse.ai lên trên cùng màn hình! Hãy nhìn sang cửa sổ Chrome mới vừa hiện ra nhé.")
+                            st.toast("🚀 Đã đẩy Chrome Muse.ai lên màn hình!", icon="🛡️")
                         else:
                             st.error("❌ Không tìm thấy Google Chrome trên máy tính.")
                 with col_mv2:

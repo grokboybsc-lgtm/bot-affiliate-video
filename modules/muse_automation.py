@@ -155,11 +155,47 @@ def _find_chrome_exe() -> str:
     return ""
 
 
+def _bring_chrome_window_to_front():
+    """Đẩy cửa sổ Chrome riêng của Muse (Urban VPN / Chrome Web Store) lên trên cùng màn hình Windows."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        EnumWindows = user32.EnumWindows
+        EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        GetWindowTextW = user32.GetWindowTextW
+        GetWindowTextLengthW = user32.GetWindowTextLengthW
+        IsWindowVisible = user32.IsWindowVisible
+        ShowWindow = user32.ShowWindow
+        SetForegroundWindow = user32.SetForegroundWindow
+
+        targets = []
+        def foreach_window(hwnd, _lparam):
+            if IsWindowVisible(hwnd):
+                length = GetWindowTextLengthW(hwnd)
+                if length > 0:
+                    buf = ctypes.create_unicode_buffer(length + 1)
+                    GetWindowTextW(hwnd, buf, length + 1)
+                    title = buf.value.lower()
+                    if ("urban vpn" in title or "muse" in title) and "studio" not in title:
+                        targets.append(hwnd)
+            return True
+
+        EnumWindows(EnumWindowsProc(foreach_window), 0)
+        for hwnd in targets:
+            ShowWindow(hwnd, 9)  # SW_RESTORE
+            SetForegroundWindow(hwnd)
+    except Exception:
+        pass
+
+
 def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
     """
     Mở cửa sổ Chrome riêng của Muse.ai (cổng 9222):
     - Nếu chưa cài Urban VPN: chỉ mở trang cài Urban VPN (KHÔNG vào muse.ai trước để tránh ban).
     - Nếu đã cài Urban VPN: mở popup Urban VPN để kiểm tra/bật rồi mới mở Muse.ai.
+    - Luôn đẩy cửa sổ Chrome đó lên trên cùng màn hình để người dùng thao tác ngay.
     """
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "muse_profile")
@@ -168,27 +204,47 @@ def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
         return False
 
     net_cfg = load_muse_network_config()
+    if not is_urban_vpn_installed() and open_vpn_store:
+        target_url = URBAN_VPN_STORE_URL
+    elif is_urban_vpn_installed() and net_cfg.get("require_urban_vpn", True):
+        target_url = _get_urban_vpn_popup_url()
+    else:
+        target_url = "https://muse.ai/library/media?view=video"
+
+    # Nếu Chrome cổng 9222 đang mở sẵn: chuyển hướng/focus ngay cửa sổ đó lên trên cùng
+    if PLAYWRIGHT_AVAILABLE and sync_playwright is not None:
+        try:
+            with sync_playwright() as p:
+                b = p.chromium.connect_over_cdp("http://localhost:9222", timeout=2000)
+                ctx = b.contexts[0] if b.contexts else None
+                if ctx:
+                    pg = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    if target_url not in pg.url:
+                        pg.goto(target_url, wait_until="domcontentloaded", timeout=15000)
+                    pg.bring_to_front()
+                    _bring_chrome_window_to_front()
+                    return True
+        except Exception:
+            pass
+
     cmd = [
         chrome_exe,
         "--remote-debugging-port=9222",
         f"--user-data-dir={profile_dir}",
         "--disable-blink-features=AutomationControlled",
+        "--new-window",
         "--start-maximized",
     ]
     if net_cfg.get("proxy"):
         proxy_cfg = _parse_playwright_proxy(net_cfg["proxy"])
         if proxy_cfg:
             cmd.append(f"--proxy-server={proxy_cfg['server']}")
+    cmd.append(target_url)
 
-    if not is_urban_vpn_installed() and open_vpn_store:
-        cmd.append(URBAN_VPN_STORE_URL)
-    elif is_urban_vpn_installed() and net_cfg.get("require_urban_vpn", True):
-        cmd.append(_get_urban_vpn_popup_url())
-    else:
-        cmd.append("https://muse.ai/library/media?view=video")
-
-    creation_flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
+    creation_flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     subprocess.Popen(cmd, creationflags=creation_flags)
+    time.sleep(1.5)
+    _bring_chrome_window_to_front()
     return True
 
 def is_muse_logged_in() -> bool:

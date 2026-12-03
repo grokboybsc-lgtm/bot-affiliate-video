@@ -36,3 +36,5 @@ tunnel_pid.txt
 tunnel_ssh.log
 
 assets/muse_settings.json
+
+extensions/
