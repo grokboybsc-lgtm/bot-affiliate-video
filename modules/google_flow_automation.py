@@ -572,6 +572,44 @@ def _get_composer_img_count(page) -> int:
     }""")
 
 
+def _dismiss_flow_overlays(page) -> None:
+    """Đóng sạch mọi lớp phủ CDK overlay/backdrop đang mở để tránh chặn thao tác nhập câu lệnh."""
+    for _ in range(4):
+        has_backdrop = page.evaluate("() => document.querySelectorAll('.cdk-overlay-backdrop').length > 0")
+        if not has_backdrop:
+            break
+        page.keyboard.press("Escape")
+        time.sleep(0.4)
+        try:
+            bd = page.locator(".cdk-overlay-backdrop").last
+            if bd.count() > 0 and bd.is_visible(timeout=400):
+                bd.click(force=True, position={"x": 10, "y": 10})
+                time.sleep(0.3)
+        except Exception:
+            pass
+
+
+def _accept_flow_upload_consent(page) -> bool:
+    """Bấm 'Tôi đồng ý' / 'I agree' nếu Google Flow hiện bảng xác nhận quyền sử dụng hình ảnh."""
+    clicked = False
+    for sel in [
+        ".cdk-overlay-container button:has-text('Tôi đồng ý')",
+        ".cdk-overlay-container button:has-text('I agree')",
+        ".cdk-overlay-container button:has-text('Accept')",
+        ".cdk-overlay-container button:has-text('Tiếp tục')",
+    ]:
+        try:
+            btn = page.locator(sel).first
+            if btn.count() > 0 and btn.is_visible(timeout=600):
+                btn.click()
+                clicked = True
+                time.sleep(1.0)
+                break
+        except Exception:
+            pass
+    return clicked
+
+
 def _upload_flow_reference_images(page, image_paths: list[str]) -> None:
     """Đính kèm tối đa 4 ảnh sản phẩm vào khung tạo video Google Flow."""
     if not image_paths:
@@ -586,39 +624,56 @@ def _upload_flow_reference_images(page, image_paths: list[str]) -> None:
 
     add_btn.click()
     time.sleep(0.8)
-    upload_btn = page.locator(".cdk-overlay-container button:has-text('Tải nội dung nghe nhìn lên')").first
-    if upload_btn.is_visible(timeout=3000):
-        with page.expect_file_chooser(timeout=8000) as fc_info:
-            upload_btn.click()
-        fc_info.value.set_files(target_imgs)
+    _accept_flow_upload_consent(page)
 
-        # Chờ tải lên hoàn tất (tối đa 25s)
-        for _ in range(25):
-            time.sleep(1)
+    for attempt in range(2):
+        upload_btn = page.locator(".cdk-overlay-container button:has-text('Tải nội dung nghe nhìn lên')").first
+        if not upload_btn.is_visible(timeout=3000):
+            break
+        try:
+            with page.expect_file_chooser(timeout=5000) as fc_info:
+                upload_btn.click()
+            fc_info.value.set_files(target_imgs)
+        except Exception:
+            if _accept_flow_upload_consent(page):
+                continue
+            break
+
+        time.sleep(1.5)
+        if _accept_flow_upload_consent(page) and attempt == 0:
+            # Lần đầu đồng ý điều khoản có thể hủy lượt upload vừa chọn -> chọn lại file
             ov_txt = page.evaluate("() => document.querySelector('.cdk-overlay-container')?.innerText || ''")
-            if "Đang tải lên" not in ov_txt:
-                time.sleep(1.2)
-                break
+            if "Đang tải lên" not in ov_txt and os.path.basename(target_imgs[0]) not in ov_txt:
+                continue
+        break
 
-        # Chọn từng ảnh vừa tải lên -> bấm 'Thêm vào câu lệnh' để gắn chip vào khung prompt
-        if _get_composer_img_count(page) <= before_imgs:
-            for img_p in target_imgs:
-                fname = os.path.basename(img_p)
-                ov_has_menu = page.locator(".cdk-overlay-container button:has-text('Tải nội dung nghe nhìn lên')").first.is_visible(timeout=800)
-                if not ov_has_menu and add_btn.is_visible(timeout=1500):
-                    add_btn.click()
-                    time.sleep(0.8)
-                item = page.locator(f".cdk-overlay-container button:has-text('{fname}')").first
-                if item.count() > 0 and item.is_visible(timeout=2000):
-                    item.click()
-                    time.sleep(0.8)
-                    btn_add_prompt = page.locator(".cdk-overlay-container button:has-text('Thêm vào câu lệnh')").first
-                    if btn_add_prompt.count() > 0 and btn_add_prompt.is_visible(timeout=2000):
-                        btn_add_prompt.click()
-                        time.sleep(0.8)
+    # Chờ tải lên hoàn tất (tối đa 30s)
+    for _ in range(30):
+        _accept_flow_upload_consent(page)
+        time.sleep(1)
+        ov_txt = page.evaluate("() => document.querySelector('.cdk-overlay-container')?.innerText || ''")
+        if "Đang tải lên" not in ov_txt:
+            time.sleep(1.2)
+            break
 
-    page.keyboard.press("Escape")
-    time.sleep(0.5)
+    # Chọn từng ảnh vừa tải lên -> bấm 'Thêm vào câu lệnh' để gắn chip vào khung prompt
+    if _get_composer_img_count(page) <= before_imgs:
+        for img_p in target_imgs:
+            fname = os.path.basename(img_p)
+            ov_has_menu = page.locator(".cdk-overlay-container button:has-text('Tải nội dung nghe nhìn lên')").first.is_visible(timeout=800)
+            if not ov_has_menu and add_btn.is_visible(timeout=1500):
+                add_btn.click()
+                time.sleep(0.8)
+            item = page.locator(f".cdk-overlay-container button:has-text('{fname}')").first
+            if item.count() > 0 and item.is_visible(timeout=2000):
+                item.click()
+                time.sleep(0.8)
+                btn_add_prompt = page.locator(".cdk-overlay-container button:has-text('Thêm vào câu lệnh')").first
+                if btn_add_prompt.count() > 0 and btn_add_prompt.is_visible(timeout=2000):
+                    btn_add_prompt.click()
+                    time.sleep(0.8)
+
+    _dismiss_flow_overlays(page)
 
 
 def _download_flow_video_file(page, context, output_path: str) -> bool:
