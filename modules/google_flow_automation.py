@@ -737,6 +737,31 @@ def generate_video_from_google_flow(
             prompt_box.fill((prompt or "").strip()[:1500])
             time.sleep(1)
 
+            # Nếu thiếu tín dụng ở mức 720p (24 tín dụng), tự động hạ xuống 360p (8 tín dụng)
+            warn_btn = page.locator("button.prompt-warning-button, button[aria-label*='không đủ tín dụng' i]").first
+            if warn_btn.count() > 0 and warn_btn.is_visible(timeout=1000):
+                try:
+                    settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]").first
+                    if settings_btn.is_visible(timeout=2000):
+                        settings_btn.click()
+                        time.sleep(0.6)
+                        r360 = page.locator(".cdk-overlay-container [role='radio']:has-text('360p')").first
+                        if r360.count() > 0 and r360.is_visible(timeout=1500):
+                            r360.click()
+                            time.sleep(0.4)
+                        page.keyboard.press("Escape")
+                        time.sleep(0.8)
+                except Exception:
+                    pass
+
+            warn_btn_after = page.locator("button.prompt-warning-button, button[aria-label*='không đủ tín dụng' i]").first
+            if warn_btn_after.count() > 0 and warn_btn_after.is_visible(timeout=1000):
+                raise RuntimeError(
+                    "⚠️ Tài khoản Google Flow của bạn đã hết tín dụng để tạo video AI (cần tối thiểu 8 tín dụng cho 360p hoặc 24 tín dụng cho 720p).\n\n"
+                    "👉 Bạn hãy nạp thêm tín dụng / mở `login_google_flow.bat` đăng nhập tài khoản Google khác còn tín dụng, "
+                    "hoặc chọn chế độ **'🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg)'** (0 tín dụng) ngay bên trên để tạo video luôn từ bộ ảnh vừa lấy!"
+                )
+
             gen_btn = page.locator("button[aria-label*='Bắt đầu tạo' i], button:has-text('arrow_forward')").first
             if gen_btn.is_visible(timeout=3000):
                 gen_btn.click()
