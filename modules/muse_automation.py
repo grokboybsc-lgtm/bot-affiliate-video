@@ -190,12 +190,29 @@ def _bring_chrome_window_to_front():
         pass
 
 
+def _launch_chrome_via_explorer(base_dir: str, profile_dir: str, chrome_exe: str, target_url: str, proxy_server: str = ""):
+    """Khởi chạy Chrome thông qua Windows Explorer (os.startfile) để cửa sổ hiện rõ 100%, không bị ẩn."""
+    os.makedirs(DIRS["temp"], exist_ok=True)
+    cmd_script = os.path.join(DIRS["temp"], "launch_muse_visible.cmd")
+    proxy_flag = f' "--proxy-server={proxy_server}"' if proxy_server else ""
+    script_content = (
+        "@echo off\r\n"
+        f'start "" "{chrome_exe}" --remote-debugging-port=9222 '
+        f'"--user-data-dir={profile_dir}" --disable-blink-features=AutomationControlled '
+        f'--no-first-run --no-default-browser-check --new-window --start-maximized{proxy_flag} '
+        f'"{target_url}"\r\n'
+    )
+    with open(cmd_script, "w", encoding="utf-8") as f:
+        f.write(script_content)
+    os.startfile(cmd_script)
+
+
 def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
     """
     Mở cửa sổ Chrome riêng của Muse.ai (cổng 9222):
     - Nếu chưa cài Urban VPN: chỉ mở trang cài Urban VPN (KHÔNG vào muse.ai trước để tránh ban).
     - Nếu đã cài Urban VPN: mở popup Urban VPN để kiểm tra/bật rồi mới mở Muse.ai.
-    - Luôn đẩy cửa sổ Chrome đó lên trên cùng màn hình để người dùng thao tác ngay.
+    - Luôn mở qua Windows Explorer để hiện rõ 100% trên màn hình người dùng.
     """
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "muse_profile")
@@ -227,23 +244,29 @@ def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
         except Exception:
             pass
 
-    cmd = [
-        chrome_exe,
-        "--remote-debugging-port=9222",
-        f"--user-data-dir={profile_dir}",
-        "--disable-blink-features=AutomationControlled",
-        "--new-window",
-        "--start-maximized",
-    ]
+    proxy_server = ""
     if net_cfg.get("proxy"):
         proxy_cfg = _parse_playwright_proxy(net_cfg["proxy"])
         if proxy_cfg:
-            cmd.append(f"--proxy-server={proxy_cfg['server']}")
-    cmd.append(target_url)
+            proxy_server = proxy_cfg["server"]
 
-    creation_flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    subprocess.Popen(cmd, creationflags=creation_flags)
-    time.sleep(1.5)
+    if os.name == "nt":
+        _launch_chrome_via_explorer(base_dir, profile_dir, chrome_exe, target_url, proxy_server=proxy_server)
+    else:
+        cmd = [
+            chrome_exe,
+            "--remote-debugging-port=9222",
+            f"--user-data-dir={profile_dir}",
+            "--disable-blink-features=AutomationControlled",
+            "--new-window",
+            "--start-maximized",
+        ]
+        if proxy_server:
+            cmd.append(f"--proxy-server={proxy_server}")
+        cmd.append(target_url)
+        subprocess.Popen(cmd, creationflags=0)
+
+    time.sleep(2.0)
     _bring_chrome_window_to_front()
     return True
 
@@ -436,19 +459,27 @@ def generate_video_from_muse(prompt: str, image_path: str = None, output_path: s
         if not context:
             _clean_zombie_chrome(profile_dir)
             if use_visible and os.path.exists(chrome_exe):
-                cmd = [
-                    chrome_exe,
-                    "--remote-debugging-port=9222",
-                    f"--user-data-dir={profile_dir}",
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "about:blank",
-                ]
-                if proxy_cfg:
-                    cmd.append(f"--proxy-server={proxy_cfg['server']}")
-                creation_flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
-                subprocess.Popen(cmd, creationflags=creation_flags)
+                if os.name == "nt":
+                    _launch_chrome_via_explorer(
+                        base_dir,
+                        profile_dir,
+                        chrome_exe,
+                        "about:blank",
+                        proxy_server=(proxy_cfg["server"] if proxy_cfg else ""),
+                    )
+                else:
+                    cmd = [
+                        chrome_exe,
+                        "--remote-debugging-port=9222",
+                        f"--user-data-dir={profile_dir}",
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        "about:blank",
+                    ]
+                    if proxy_cfg:
+                        cmd.append(f"--proxy-server={proxy_cfg['server']}")
+                    subprocess.Popen(cmd, creationflags=0)
                 for _ in range(16):
                     time.sleep(0.5)
                     try:

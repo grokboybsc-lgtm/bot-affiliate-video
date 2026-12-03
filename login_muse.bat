@@ -7,4 +7,3 @@ echo       DANG MO GOOGLE CHROME RIENG CHO MUSE.AI (CONG 9222)
 echo =========================================================
 echo.
 python -c "from modules.muse_automation import launch_muse_chrome_window; launch_muse_chrome_window()"
-pause
