@@ -155,10 +155,10 @@ def _find_chrome_exe() -> str:
     return ""
 
 
-def _bring_chrome_window_to_front():
+def _bring_chrome_window_to_front() -> int:
     """Đẩy cửa sổ Chrome riêng của Muse (Urban VPN / Chrome Web Store) lên trên cùng màn hình Windows."""
     if os.name != "nt":
-        return
+        return 0
     try:
         import ctypes
         user32 = ctypes.windll.user32
@@ -178,7 +178,7 @@ def _bring_chrome_window_to_front():
                     buf = ctypes.create_unicode_buffer(length + 1)
                     GetWindowTextW(hwnd, buf, length + 1)
                     title = buf.value.lower()
-                    if ("urban vpn" in title or "muse" in title) and "studio" not in title:
+                    if ("urban vpn" in title or "chrome web store" in title or "muse.ai" in title) and "studio" not in title:
                         targets.append(hwnd)
             return True
 
@@ -186,25 +186,38 @@ def _bring_chrome_window_to_front():
         for hwnd in targets:
             ShowWindow(hwnd, 9)  # SW_RESTORE
             SetForegroundWindow(hwnd)
+        return len(targets)
+    except Exception:
+        return 0
+
+
+def _kill_orphan_cdp_9222():
+    """Chỉ tắt tiến trình Chrome đang chiếm cổng 9222 nếu bị ẩn (không ảnh hưởng Chrome cá nhân)."""
+    if os.name != "nt":
+        return
+    try:
+        out = subprocess.check_output(["netstat", "-ano"], text=True, errors="ignore")
+        for line in out.splitlines():
+            if ":9222 " in line and "LISTENING" in line:
+                parts = line.split()
+                if parts:
+                    pid = parts[-1]
+                    if pid.isdigit() and int(pid) > 0:
+                        subprocess.run(["taskkill", "/F", "/PID", pid, "/T"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass
 
 
 def _launch_chrome_via_explorer(base_dir: str, profile_dir: str, chrome_exe: str, target_url: str, proxy_server: str = ""):
-    """Khởi chạy Chrome thông qua Windows Explorer (os.startfile) để cửa sổ hiện rõ 100%, không bị ẩn."""
-    os.makedirs(DIRS["temp"], exist_ok=True)
-    cmd_script = os.path.join(DIRS["temp"], "launch_muse_visible.cmd")
+    """Khởi chạy Chrome bằng ShellExecuteW (SW_SHOWMAXIMIZED=3) để cửa sổ hiện rõ 100%, không bị ẩn."""
+    import ctypes
     proxy_flag = f' "--proxy-server={proxy_server}"' if proxy_server else ""
-    script_content = (
-        "@echo off\r\n"
-        f'start "" "{chrome_exe}" --remote-debugging-port=9222 '
-        f'"--user-data-dir={profile_dir}" --disable-blink-features=AutomationControlled '
-        f'--no-first-run --no-default-browser-check --new-window --start-maximized{proxy_flag} '
-        f'"{target_url}"\r\n'
+    args = (
+        f'--remote-debugging-port=9222 "--user-data-dir={profile_dir}" '
+        f'--disable-blink-features=AutomationControlled --no-first-run --no-default-browser-check '
+        f'--new-window --start-maximized{proxy_flag} "{target_url}"'
     )
-    with open(cmd_script, "w", encoding="utf-8") as f:
-        f.write(script_content)
-    os.startfile(cmd_script)
+    ctypes.windll.shell32.ShellExecuteW(None, "open", chrome_exe, args, base_dir, 3)
 
 
 def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
@@ -212,7 +225,7 @@ def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
     Mở cửa sổ Chrome riêng của Muse.ai (cổng 9222):
     - Nếu chưa cài Urban VPN: chỉ mở trang cài Urban VPN (KHÔNG vào muse.ai trước để tránh ban).
     - Nếu đã cài Urban VPN: mở popup Urban VPN để kiểm tra/bật rồi mới mở Muse.ai.
-    - Luôn mở qua Windows Explorer để hiện rõ 100% trên màn hình người dùng.
+    - Luôn đảm bảo có cửa sổ hiển thị thật trên màn hình người dùng.
     """
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     profile_dir = os.path.join(base_dir, "muse_profile")
@@ -228,7 +241,7 @@ def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
     else:
         target_url = "https://muse.ai/library/media?view=video"
 
-    # Nếu Chrome cổng 9222 đang mở sẵn: chuyển hướng/focus ngay cửa sổ đó lên trên cùng
+    # Nếu Chrome cổng 9222 đang mở sẵn: kiểm tra xem có cửa sổ hiển thị thật không
     if PLAYWRIGHT_AVAILABLE and sync_playwright is not None:
         try:
             with sync_playwright() as p:
@@ -239,8 +252,11 @@ def launch_muse_chrome_window(open_vpn_store: bool = True) -> bool:
                     if target_url not in pg.url:
                         pg.goto(target_url, wait_until="domcontentloaded", timeout=15000)
                     pg.bring_to_front()
-                    _bring_chrome_window_to_front()
-                    return True
+                    if _bring_chrome_window_to_front() > 0:
+                        return True
+                    # Nếu đang bị kẹt tiến trình ngầm không có cửa sổ -> tắt riêng PID 9222 để mở lại cửa sổ thật
+                    _kill_orphan_cdp_9222()
+                    time.sleep(1.0)
         except Exception:
             pass
 
