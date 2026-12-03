@@ -27,8 +27,14 @@ BUILTIN_CHROME_EXT_IDS = {
 
 
 def load_muse_network_config() -> dict:
-    """Tải cấu hình mạng riêng (Proxy / Urban VPN / Chế độ hiển thị Chrome) cho Muse.ai."""
-    default_cfg = {"proxy": "", "use_visible_browser": True, "require_urban_vpn": True}
+    """Tải cấu hình mạng riêng (Proxy / Urban VPN / Tài khoản Muse.ai)."""
+    default_cfg = {
+        "proxy": "",
+        "use_visible_browser": True,
+        "require_urban_vpn": True,
+        "login_email": "",
+        "inbox_url": "",
+    }
     if os.path.exists(MUSE_CONFIG_PATH):
         try:
             with open(MUSE_CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -37,6 +43,8 @@ def load_muse_network_config() -> dict:
                     "proxy": str(data.get("proxy", "") or "").strip(),
                     "use_visible_browser": bool(data.get("use_visible_browser", True)),
                     "require_urban_vpn": bool(data.get("require_urban_vpn", True)),
+                    "login_email": str(data.get("login_email", "") or "").strip(),
+                    "inbox_url": str(data.get("inbox_url", "") or "").strip(),
                 }
         except Exception:
             pass
@@ -46,9 +54,12 @@ def load_muse_network_config() -> dict:
 def save_muse_network_config(
     proxy: str = "",
     use_visible_browser: bool = True,
-    require_urban_vpn: bool = True
+    require_urban_vpn: bool = True,
+    login_email: str | None = None,
+    inbox_url: str | None = None
 ):
-    """Lưu cấu hình Proxy / Urban VPN riêng cho Muse.ai."""
+    """Lưu cấu hình Proxy / Urban VPN và thông tin hộp thư OTP riêng cho Muse.ai."""
+    existing = load_muse_network_config()
     os.makedirs(os.path.dirname(MUSE_CONFIG_PATH), exist_ok=True)
     with open(MUSE_CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(
@@ -56,6 +67,8 @@ def save_muse_network_config(
                 "proxy": (proxy or "").strip(),
                 "use_visible_browser": bool(use_visible_browser),
                 "require_urban_vpn": bool(require_urban_vpn),
+                "login_email": existing.get("login_email", "") if login_email is None else login_email.strip(),
+                "inbox_url": existing.get("inbox_url", "") if inbox_url is None else inbox_url.strip(),
             },
             f,
             ensure_ascii=False,
