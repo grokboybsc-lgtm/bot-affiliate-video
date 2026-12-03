@@ -459,15 +459,39 @@ def generate_batch_images_from_google_flow(
     return output_results
 
 
-def _open_flow_project(page) -> None:
-    """Điều hướng vào dự án làm việc trên https://flow.google.com/ và xử lý popup điều khoản."""
-    page.goto("https://flow.google.com/", wait_until="domcontentloaded", timeout=45000)
+def _ensure_normal_composer_mode(page) -> None:
+    """Đóng bảng Tác nhân Flow (nếu đang mở) và tắt chế độ spark để hiện khung tạo Video/Ảnh chuẩn."""
+    try:
+        close_agent = page.locator("button:has-text('right_panel_close'):visible").first
+        if close_agent.count() > 0 and close_agent.is_visible(timeout=800):
+            close_agent.click()
+            time.sleep(0.8)
+    except Exception:
+        pass
+
+    try:
+        spark_btn = page.locator("button[aria-label='Tác nhân Flow']:visible").first
+        if spark_btn.count() > 0 and spark_btn.is_visible(timeout=1000):
+            if (spark_btn.inner_text() or "").strip() == "spark":
+                spark_btn.click()
+                time.sleep(1.0)
+    except Exception:
+        pass
+
+
+def _open_flow_project(page, account_slot: int = 0) -> bool:
+    """Điều hướng vào dự án làm việc trên https://flow.google.com/ theo slot tài khoản (/u/0/, /u/1/...)."""
+    target_url = f"https://flow.google.com/u/{account_slot}/" if account_slot > 0 else "https://flow.google.com/"
+    page.goto(target_url, wait_until="domcontentloaded", timeout=45000)
     time.sleep(3)
 
     if "accounts.google.com" in page.url:
         raise RuntimeError(
             "⚠️ Phiên đăng nhập Google Flow đã hết hạn! Hãy bấm đúp file `login_google_flow.bat` để đăng nhập lại Google 1 lần nhé."
         )
+
+    if account_slot > 0 and f"/u/{account_slot}" not in page.url:
+        return False
 
     for btn_txt in ["Accept", "I agree", "Got it", "Tiếp tục", "Đồng ý", "Chấp nhận"]:
         try:
@@ -480,20 +504,24 @@ def _open_flow_project(page) -> None:
 
     first_proj = page.locator("a[href*='/project/']").first
     if first_proj.is_visible(timeout=3000):
-        print("[Google Flow Video] Mở dự án Google Flow sẵn có...")
+        print(f"[Google Flow Video] Mở dự án Google Flow sẵn có (tài khoản #{account_slot})...")
         first_proj.click()
         time.sleep(4)
     else:
         btn_new = page.locator("button:has-text('Dự án mới')").first
         if btn_new.is_visible(timeout=3000):
-            print("[Google Flow Video] Tạo dự án Google Flow mới...")
+            print(f"[Google Flow Video] Tạo dự án Google Flow mới (tài khoản #{account_slot})...")
             btn_new.click()
             time.sleep(4)
+
+    _ensure_normal_composer_mode(page)
+    return True
 
 
 def _configure_flow_video_settings(page) -> None:
     """Bật chế độ tạo Video (Omni 1.2 Flash, Thành phần, tỷ lệ 9:16, x1 kết quả)."""
-    settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]").first
+    _ensure_normal_composer_mode(page)
+    settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]:visible").first
     if not settings_btn.is_visible(timeout=4000):
         return
 
@@ -536,7 +564,8 @@ def _configure_flow_video_settings(page) -> None:
 def _get_composer_img_count(page) -> int:
     """Đếm số ảnh sản phẩm đã gắn vào ô nhập câu lệnh của Google Flow."""
     return page.evaluate("""() => {
-        const ce = document.querySelector("[contenteditable='true']");
+        const ces = Array.from(document.querySelectorAll("[contenteditable='true']"));
+        const ce = ces.find(el => el.getBoundingClientRect().width > 0) || ces[0];
         let box = ce;
         for (let i = 0; i < 6; i++) if (box && box.parentElement) box = box.parentElement;
         return box ? box.querySelectorAll("img").length : 0;
@@ -548,7 +577,7 @@ def _upload_flow_reference_images(page, image_paths: list[str]) -> None:
     if not image_paths:
         return
 
-    add_btn = page.locator("button[aria-label*='Thêm thành phần vào ô nhập câu lệnh' i]").first
+    add_btn = page.locator("button[aria-label*='Thêm thành phần vào ô nhập câu lệnh' i]:visible").first
     if not add_btn.is_visible(timeout=3000):
         return
 
@@ -713,61 +742,100 @@ def generate_video_from_google_flow(
                 context = p.chromium.launch_persistent_context(**launch_args)
 
         page = context.pages[0] if context.pages else context.new_page()
+        debug_img = os.path.join(DIRS["temp"], "google_flow_debug.png")
+        slot_cache_path = os.path.join(DIRS["temp"], "flow_active_slot.txt")
+        if os.path.exists(debug_img):
+            try:
+                os.remove(debug_img)
+            except Exception:
+                pass
 
         try:
-            _open_flow_project(page)
-            _configure_flow_video_settings(page)
-            _upload_flow_reference_images(page, valid_images)
+            # Ưu tiên slot tài khoản đã dùng thành công gần nhất (nếu có), sau đó tự động duyệt /u/0/, /u/1/, /u/2/
+            preferred_slot = None
+            if os.path.exists(slot_cache_path):
+                try:
+                    preferred_slot = int(open(slot_cache_path, "r", encoding="utf-8").read().strip())
+                except Exception:
+                    preferred_slot = None
+            candidate_slots = [s for s in ([preferred_slot] if preferred_slot is not None else []) + [1, 2, 0] if s is not None]
+            # Khử trùng lặp giữ nguyên thứ tự
+            candidate_slots = list(dict.fromkeys(candidate_slots))
 
-            # Lọc xem tab Video hoặc Tất cả và ghi nhận các card đang có trước khi bấm tạo
+            active_slot = None
+            prompt_box = None
+            for slot in candidate_slots:
+                if not _open_flow_project(page, account_slot=slot):
+                    continue
+                _configure_flow_video_settings(page)
+
+                pb = page.locator("div[aria-label*='Bạn muốn tạo những gì' i]:visible, [contenteditable='true']:visible").first
+                if not pb.is_visible(timeout=5000):
+                    continue
+
+                pb.click()
+                pb.fill((prompt or "").strip()[:1500])
+                time.sleep(0.8)
+
+                # Nếu thiếu tín dụng ở mức 720p (24 tín dụng), tự động hạ xuống 360p (8 tín dụng)
+                warn_btn = page.locator("button.prompt-warning-button:visible, button[aria-label*='không đủ tín dụng' i]:visible").first
+                if warn_btn.count() > 0 and warn_btn.is_visible(timeout=800):
+                    try:
+                        settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]:visible").first
+                        if settings_btn.is_visible(timeout=2000):
+                            settings_btn.click()
+                            time.sleep(0.6)
+                            r360 = page.locator(".cdk-overlay-container [role='radio']:has-text('360p')").first
+                            if r360.count() > 0 and r360.is_visible(timeout=1500):
+                                r360.click()
+                                time.sleep(0.4)
+                            page.keyboard.press("Escape")
+                            time.sleep(0.8)
+                    except Exception:
+                        pass
+
+                warn_after = page.locator("button.prompt-warning-button:visible, button[aria-label*='không đủ tín dụng' i]:visible").first
+                if warn_after.count() > 0 and warn_after.is_visible(timeout=800):
+                    print(f"[Google Flow Video] Tài khoản #{slot} đã hết tín dụng, thử tài khoản tiếp theo...")
+                    continue
+
+                active_slot = slot
+                prompt_box = pb
+                break
+
+            if active_slot is None or prompt_box is None:
+                page.screenshot(path=debug_img)
+                raise RuntimeError(
+                    "⚠️ Tất cả tài khoản Google đang đăng nhập trong `google_flow_profile` đều đã hết tín dụng tạo video AI (cần tối thiểu 8 tín dụng cho 360p hoặc 24 tín dụng cho 720p).\n\n"
+                    "👉 Bạn hãy nạp thêm tín dụng / mở `login_google_flow.bat` đăng nhập Gmail mới còn tín dụng, "
+                    "hoặc chọn chế độ **'🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg)'** (0 tín dụng) ngay bên trên để tạo video luôn từ bộ ảnh vừa lấy!"
+                )
+
+            try:
+                with open(slot_cache_path, "w", encoding="utf-8") as sf:
+                    sf.write(str(active_slot))
+            except Exception:
+                pass
+
+            # Ghi nhận card cũ trước khi tải ảnh tham chiếu & gửi tạo
             initial_asb_srcs = set(page.evaluate("""() => {
                 return Array.from(document.querySelectorAll("img[src*='/asb/']")).map(im => im.src);
             }"""))
             initial_more_count = page.locator("button[aria-label='Tuỳ chọn khác']").count()
 
-            prompt_box = page.locator("div[aria-label*='Bạn muốn tạo những gì' i], [contenteditable='true']").first
-            if not prompt_box.is_visible(timeout=5000):
-                debug_img = os.path.join(DIRS["temp"], "google_flow_debug.png")
-                page.screenshot(path=debug_img)
-                raise RuntimeError(
-                    "⚠️ Không tìm thấy ô nhập prompt trên Google Flow. Vui lòng kiểm tra đăng nhập qua `login_google_flow.bat`."
-                )
+            # Đính kèm ảnh sản phẩm vào khung prompt của tài khoản còn tín dụng
+            _upload_flow_reference_images(page, valid_images)
 
             prompt_box.click()
             prompt_box.fill((prompt or "").strip()[:1500])
             time.sleep(1)
 
-            # Nếu thiếu tín dụng ở mức 720p (24 tín dụng), tự động hạ xuống 360p (8 tín dụng)
-            warn_btn = page.locator("button.prompt-warning-button, button[aria-label*='không đủ tín dụng' i]").first
-            if warn_btn.count() > 0 and warn_btn.is_visible(timeout=1000):
-                try:
-                    settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]").first
-                    if settings_btn.is_visible(timeout=2000):
-                        settings_btn.click()
-                        time.sleep(0.6)
-                        r360 = page.locator(".cdk-overlay-container [role='radio']:has-text('360p')").first
-                        if r360.count() > 0 and r360.is_visible(timeout=1500):
-                            r360.click()
-                            time.sleep(0.4)
-                        page.keyboard.press("Escape")
-                        time.sleep(0.8)
-                except Exception:
-                    pass
-
-            warn_btn_after = page.locator("button.prompt-warning-button, button[aria-label*='không đủ tín dụng' i]").first
-            if warn_btn_after.count() > 0 and warn_btn_after.is_visible(timeout=1000):
-                raise RuntimeError(
-                    "⚠️ Tài khoản Google Flow của bạn đã hết tín dụng để tạo video AI (cần tối thiểu 8 tín dụng cho 360p hoặc 24 tín dụng cho 720p).\n\n"
-                    "👉 Bạn hãy nạp thêm tín dụng / mở `login_google_flow.bat` đăng nhập tài khoản Google khác còn tín dụng, "
-                    "hoặc chọn chế độ **'🖼️ Dựng slide ảnh tĩnh đơn giản (FFmpeg)'** (0 tín dụng) ngay bên trên để tạo video luôn từ bộ ảnh vừa lấy!"
-                )
-
-            gen_btn = page.locator("button[aria-label*='Bắt đầu tạo' i], button:has-text('arrow_forward')").first
+            gen_btn = page.locator("button[aria-label*='Bắt đầu tạo' i]:visible, button:has-text('arrow_forward'):visible").first
             if gen_btn.is_visible(timeout=3000):
                 gen_btn.click()
             else:
                 prompt_box.press("Enter")
-            print("[Google Flow Video] Đã gửi yêu cầu tạo video, đang chờ Google Flow render...")
+            print(f"[Google Flow Video] Đã gửi yêu cầu tạo video trên tài khoản #{active_slot}, đang chờ Google Flow render...")
 
             # Chờ card mới xuất hiện và render xong
             start_t = time.time()
