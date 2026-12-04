@@ -893,10 +893,10 @@ def generate_video_from_google_flow(
             except Exception:
                 pass
 
-            initial_asb_srcs = set(page.evaluate("""() => {
-                return Array.from(document.querySelectorAll("img[src*='/asb/']")).map(im => im.src);
+            initial_tile_srcs = set(page.evaluate("""() => {
+                return Array.from(document.querySelectorAll("flow-video-tile img, img[alt*='video đã tạo' i], img[src*='/asb/']:not([src*='=s512-rw'])")).map(im => im.src);
             }"""))
-            initial_more_count = page.locator("button[aria-label='Tuỳ chọn khác']").count()
+            initial_tile_count = page.locator("flow-video-tile").count()
 
             prompt_box.click()
             prompt_box.fill((prompt or "").strip()[:3000])
@@ -909,68 +909,67 @@ def generate_video_from_google_flow(
                 prompt_box.press("Enter")
             print(f"[Google Flow Video] Đã gửi yêu cầu tạo video trên tài khoản #{active_slot}, đang chờ Google Flow render...")
 
-            # Chờ card VIDEO mới xuất hiện và render xong
+            # Chờ card VIDEO mới xuất hiện và render xong hoàn toàn (tuyệt đối không lấy nhầm video cũ)
             start_t = time.time()
             new_card_src = None
+            new_tile_ready = False
             while time.time() - start_t < timeout_seconds:
                 time.sleep(4)
-                status = page.evaluate("""(initSrcs) => {
+                status = page.evaluate("""({initSrcs, initCount}) => {
                     const bodyTxt = document.body.innerText || '';
                     if (bodyTxt.includes('không đủ tín dụng') || bodyTxt.includes('hết tín dụng') || bodyTxt.includes('Not enough credits')) {
                         const m = bodyTxt.match(/.{0,60}tín dụng.{0,60}/i);
                         return {error: m ? m[0].trim() : 'Hết tín dụng Google Flow'};
                     }
-                    const imgs = Array.from(document.querySelectorAll("img[src*='/asb/']"));
-                    for (const im of imgs) {
-                        if (!initSrcs.includes(im.src)) {
-                            let box = im;
-                            for (let k = 0; k < 4; k++) if (box.parentElement) box = box.parentElement;
-                            const cardTxt = (box.innerText || '').trim();
-                            // Bỏ qua ảnh tĩnh upload (=s512-rw không có biểu tượng video)
-                            const isImgOnly = im.src.includes('=s512-rw') && !cardTxt.includes('play_circle') && !cardTxt.includes('360p') && !cardTxt.includes('720p');
-                            if (isImgOnly) continue;
-                            if (cardTxt.includes('%') || cardTxt.includes('Đang tạo')) {
-                                return {generating: cardTxt};
-                            }
-                            if (cardTxt.includes('play_circle') || cardTxt.includes('360p') || cardTxt.includes('720p') || cardTxt.includes('1080p') || !im.src.includes('=s512-rw')) {
-                                return {readySrc: im.src};
-                            }
+                    const tiles = Array.from(document.querySelectorAll("flow-video-tile"));
+                    for (let idx = 0; idx < tiles.length; idx++) {
+                        const tile = tiles[idx];
+                        const tileTxt = (tile.innerText || '').trim();
+                        const im = tile.querySelector("img");
+                        const src = im ? (im.getAttribute("src") || im.src || "") : "";
+                        const isNewBySrc = src && src.startsWith("http") && !initSrcs.includes(src);
+                        const isNewTopTile = (idx === 0 && tiles.length > initCount);
+                        if (!isNewBySrc && !isNewTopTile) continue;
+
+                        if (tileTxt.includes('%') || tileTxt.includes('Đang tạo') || tileTxt.includes('Generating')) {
+                            return {generating: tileTxt};
                         }
+                        if (tileTxt.includes('360p') || tileTxt.includes('720p') || tileTxt.includes('1080p') || (isNewBySrc && tileTxt.includes('play_circle'))) {
+                            return {readySrc: src || null, readyTile: true};
+                        }
+                        return {generating: tileTxt || 'pending_tile'};
                     }
-                    return {waiting: true, imgCount: imgs.length};
-                }""", list(initial_asb_srcs))
+                    return {waiting: true, tileCount: tiles.length};
+                }""", {"initSrcs": list(initial_tile_srcs), "initCount": initial_tile_count})
 
                 if status.get("error") and time.time() - start_t < 20 and "bạn sắp dùng hết" not in status["error"].lower():
                     raise RuntimeError(f"⚠️ Google Flow báo lỗi tín dụng: {status['error']}")
 
-                if status.get("readySrc"):
-                    new_card_src = status["readySrc"]
-                    print(f"[Google Flow Video] 🎉 Video mới đã render xong! Đang mở để tải MP4...")
+                if status.get("readyTile") or status.get("readySrc"):
+                    new_card_src = status.get("readySrc")
+                    new_tile_ready = True
+                    # Đợi thêm 2 giây cho URL CDN video gắn xong sau khi badge 360p/720p hiện lên
+                    time.sleep(2.0)
+                    print("[Google Flow Video] 🎉 Video mới đã render xong! Đang mở đúng video vừa tạo để tải MP4...")
                     break
 
-                # Trường hợp danh sách video tăng thêm mà ảnh bị đổi query param
-                curr_more = page.locator("button[aria-label='Tuỳ chọn khác']").count()
-                if curr_more > initial_more_count and time.time() - start_t > 20:
-                    break
-
-            # Mở đúng card VIDEO mới nhất để tải MP4
+            # Chỉ mở đúng card VIDEO MỚI vừa render xong (tuyệt đối không fallback về video cũ)
             opened = False
-            if new_card_src:
-                target_img = page.locator(f"img[src='{new_card_src}']").first
-                if target_img.count() > 0:
-                    target_img.click(force=True)
-                    opened = True
-            if not opened:
-                first_vid_card = page.locator("img[src*='/asb/']:not([src*='=s512-rw'])").first
-                if first_vid_card.count() > 0:
-                    first_vid_card.click(force=True)
+            if new_tile_ready:
+                if new_card_src:
+                    target_img = page.locator(f"img[src='{new_card_src}']").first
+                    if target_img.count() > 0:
+                        target_img.click(force=True)
+                        opened = True
+                if not opened and page.locator("flow-video-tile").count() > initial_tile_count:
+                    page.locator("flow-video-tile").first.click(force=True)
                     opened = True
 
             if opened and _download_flow_video_file(page, context, output_path):
                 downloaded_path = output_path
             else:
                 page.screenshot(path=debug_img)
-                print(f"[Google Flow Video] ⚠️ Không thể tải video từ Google Flow sau {timeout_seconds}s.")
+                print(f"[Google Flow Video] ⚠️ Video mới chưa sẵn sàng hoặc không tải được sau {timeout_seconds}s.")
 
         finally:
             if not is_cdp:
