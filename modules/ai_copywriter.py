@@ -228,6 +228,10 @@ def auto_generate_features_and_benefits(product_name: str, channel: str = ""):
     return clean_copy_text(feature), clean_copy_text(benefit)
 
 VIDEO_STYLES = {
+    "veo3_kol_vi": {
+        "label": "👩 KOL Nữ Việt Nam Review Chân Thực (Prompt Veo 3 - Chuẩn Tiếng Việt)",
+        "desc": "Cô gái Việt 25–30 tuổi cầm sản phẩm review tại nhà, góc quay trung/cận cảnh tự nhiên, khẩu hình tiếng Việt, không chữ/phụ đề/watermark."
+    },
     "luxury_tvc": {
         "label": "🌟 TVC Quảng Cáo Sang Trọng (Luxury Editorial TVC - 4K 60fps)",
         "desc": "Ánh sáng studio cao cấp, chuyển động chậm mượt mà, tôn vinh chất liệu và chi tiết tinh xảo."
@@ -267,6 +271,46 @@ def compose_muse_video_prompt(
     category = detect_product_category(clean_p, channel)
     short_name = clean_p.split(",")[0].split("-")[0].strip()[:60]
     p_lower = clean_p.lower()
+
+    if style == "veo3_kol_vi":
+        feat_hint = feature.strip() if feature else "thiết kế thực tế và công dụng nổi bật"
+        if category == "fashion":
+            outfit_setting = "Trang phục thanh lịch, gọn gàng phù hợp để thử và phối cùng sản phẩm. Không gian phòng khách hoặc góc gương phòng ngủ hiện đại, sạch sẽ, ánh sáng tự nhiên ban ngày."
+            usage_action = f"Cầm {short_name} bằng hai tay một cách tự nhiên, đưa lại gần camera để thấy rõ chất liệu vải/đường may, sờ nhẹ hoặc ướm thử để minh họa form dáng thực tế."
+        elif category == "beauty":
+            outfit_setting = "Áo thun hoặc sơ mi nhẹ nhàng, tóc buộc gọn gàng. Không gian bàn trang điểm hoặc phòng tắm sáng sủa, sạch sẽ, ánh sáng tự nhiên ban ngày."
+            usage_action = f"Cầm lọ/tuýp {short_name} bằng hai tay tự nhiên, đưa lại gần camera thấy rõ bao bì gốc, mở nắp thử nhẹ lên mu bàn tay để minh họa kết cấu ({feat_hint})."
+        elif category == "tech":
+            outfit_setting = "Trang phục năng động, trẻ trung, hiện đại. Không gian bàn làm việc tại nhà gọn gàng, sạch sẽ, ánh sáng tự nhiên ban ngày."
+            usage_action = f"Cầm {short_name} bằng hai tay một cách tự nhiên, xoay nhẹ đưa lại gần camera để quan sát chi tiết cổng kết nối/nút bấm, rồi bật thử thao tác trực tiếp ({feat_hint})."
+        else:
+            outfit_setting = "Trang phục mặc nhà lịch sự, gọn gàng, trẻ trung. Không gian phòng bếp hoặc phòng khách nhà ở hiện đại, sạch sẽ, ánh sáng tự nhiên ban ngày."
+            usage_action = f"Cầm {short_name} bằng hai tay một cách tự nhiên, đưa sản phẩm lại gần camera để người xem quan sát rõ bao bì và chi tiết thật, sau đó thao tác sử dụng trực tiếp minh họa công dụng ({feat_hint})."
+
+        return (
+            f"**PROMPT VEO 3 – VIDEO REVIEW SẢN PHẨM CHÂN THỰC ({short_name})**\n\n"
+            f"Tạo video review sản phẩm **{short_name}** theo phong cách TikTok Affiliate, tỷ lệ dọc 9:16, thời lượng khoảng 15–30 giây.\n\n"
+            f"**NHÂN VẬT:**\n"
+            f"Một cô gái Việt Nam khoảng 25–30 tuổi, ngoại hình ưa nhìn, gương mặt tự nhiên, làn da chân thực, biểu cảm thân thiện, nụ cười tự nhiên. {outfit_setting}\n\n"
+            f"**BỐI CẢNH:**\n"
+            f"Không gian nhà ở hiện đại tại Việt Nam, sạch sẽ, ánh sáng tự nhiên, tạo cảm giác gần gũi như một người thật đang quay video review tại nhà.\n\n"
+            f"**SẢN PHẨM:**\n"
+            f"Sử dụng chính xác sản phẩm **{short_name}** từ hình ảnh tham chiếu được cung cấp. Giữ nguyên 100% kiểu dáng, màu sắc, kích thước tương đối, nhãn mác/logo và các chi tiết thiết kế. Không tự ý thay đổi hoặc sáng tạo lại sản phẩm.\n\n"
+            f"**HÀNH ĐỘNG:**\n"
+            f"- Nhân vật cầm {short_name} bằng hai tay một cách tự nhiên.\n"
+            f"- Nhìn thẳng vào camera và bắt đầu giới thiệu thân thiện.\n"
+            f"- {usage_action}\n"
+            f"- Thể hiện biểu cảm hài lòng, chân thực khi trải nghiệm thực tế.\n"
+            f"- Kết thúc bằng nụ cười rạng rỡ và lời khuyên mua hàng gần gũi.\n\n"
+            f"**GÓC QUAY:**\n"
+            f"Kết hợp góc quay trung cảnh, cận cảnh khuôn mặt và cận cảnh sản phẩm. Camera chuyển động mượt mà, giống video được quay bằng điện thoại hoặc máy quay chuyên nghiệp.\n\n"
+            f"**GIỌNG NÓI:**\n"
+            f"Giọng nữ Việt Nam tự nhiên, rõ ràng, thân thiện, nói chuyện như đang chia sẻ trải nghiệm thật với bạn bè về {short_name}. Khẩu hình miệng phải khớp chính xác với lời thoại tiếng Việt.\n\n"
+            f"**CHẤT LƯỢNG:**\n"
+            f"Hình ảnh người thật, chuyển động cơ thể tự nhiên, bàn tay đúng cấu trúc giải phẫu, ánh sáng chân thực, độ chi tiết cao.\n\n"
+            f"**KHÔNG ĐƯỢC:**\n"
+            f"Không hoạt hình, không khuôn mặt giả, không da nhựa, không biến dạng bàn tay, không thừa ngón tay, không thay đổi sản phẩm gốc, không chữ chạy trên màn hình, không phụ đề, không watermark."
+        )
 
     # Style mapping
     style_lighting_map = {

@@ -837,7 +837,7 @@ def generate_video_from_google_flow(
                     continue
 
                 pb.click()
-                pb.fill((prompt or "").strip()[:1500])
+                pb.fill((prompt or "").strip()[:3000])
                 time.sleep(0.8)
 
                 # Nếu thiếu tín dụng ở mức 720p (24 tín dụng), tự động hạ xuống 360p (8 tín dụng)
@@ -899,7 +899,7 @@ def generate_video_from_google_flow(
             initial_more_count = page.locator("button[aria-label='Tuỳ chọn khác']").count()
 
             prompt_box.click()
-            prompt_box.fill((prompt or "").strip()[:1500])
+            prompt_box.fill((prompt or "").strip()[:3000])
             time.sleep(1)
 
             gen_btn = page.locator("button[aria-label*='Bắt đầu tạo' i]:visible, button:has-text('arrow_forward'):visible").first

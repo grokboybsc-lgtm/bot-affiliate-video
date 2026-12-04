@@ -1258,6 +1258,7 @@ with tab_single:
             has_img = bool(st.session_state.get("pasted_images") or uploaded_files)
             
             flow_style_options = [
+                "👩 KOL Nữ Việt Nam Review Chân Thực (Prompt Veo 3 - Chuẩn Tiếng Việt)",
                 "🌟 TVC Quảng Cáo Sang Trọng (Luxury Editorial TVC - 4K 60fps)",
                 "🌅 Ánh Nắng Hoàng Hôn Tự Nhiên (Golden Hour Cinematic)",
                 "🌸 Không Gian Lễ Tết & Xuân Ấm Cúng (Festive Spring Ambiance)",
@@ -1265,33 +1266,39 @@ with tab_single:
                 "🔍 Quay Cận Cảnh Chi Tiết & Chất Liệu (Macro Texture 8K)"
             ]
             selected_style_label = st.selectbox(
-                "🎨 Phong cách hình ảnh & Ánh sáng Google Flow (Siêu chân thực):",
+                "🎨 Phong cách kịch bản & Ánh sáng Google Flow:",
                 options=flow_style_options,
                 index=0,
-                help="Chọn phong cách ánh sáng, bối cảnh và góc máy quay điện ảnh để AI tạo video lung linh và chân thực nhất!"
+                help="Mặc định dùng mẫu Prompt Veo 3 KOL Nữ Việt Nam review chân thực tại nhà, hoặc chọn quay TVC không lộ mặt."
             )
             
             style_map = {
+                "👩 KOL Nữ Việt Nam Review Chân Thực": "veo3_kol_vi",
                 "🌟 TVC Quảng Cáo Sang Trọng": "luxury_tvc",
                 "🌅 Ánh Nắng Hoàng Hôn": "golden_hour",
                 "🌸 Không Gian Lễ Tết": "festive_spring",
                 "📸 Sàn Diễn Thời Trang": "fashion_runway",
                 "🔍 Quay Cận Cảnh": "macro_detail"
             }
-            chosen_style_key = "luxury_tvc"
+            chosen_style_key = "veo3_kol_vi"
             for k, v in style_map.items():
                 if k in selected_style_label:
                     chosen_style_key = v
                     break
 
+            prev_style_key = st.session_state.get("last_flow_prompt_style")
+            if prev_style_key is not None and prev_style_key != chosen_style_key:
+                st.session_state["muse_prompt_content"] = ""
+            st.session_state["last_flow_prompt_style"] = chosen_style_key
+
             col_mp_title, col_mp_regen = st.columns([1.8, 1.0])
             with col_mp_title:
-                st.markdown("##### 🎬 Prompt Tạo Video Google Flow (Chuẩn phân cảnh & UGC Review):")
+                st.markdown("##### 🎬 Prompt Tạo Video Google Flow (Veo 3 / Omni):")
             with col_mp_regen:
                 if st.button("🔄 Soạn lại Prompt", key="btn_regen_flow_video_prompt", use_container_width=True):
                     first_img = st.session_state["pasted_images"][0] if st.session_state.get("pasted_images") else None
                     curr_name = st.session_state.get("input_prod_name", "").strip() or "sản phẩm hot trend"
-                    with st.spinner("🧠 Đang soạn lại prompt điện ảnh chuẩn bám sát ảnh..."):
+                    with st.spinner("🧠 Đang soạn lại prompt chuẩn bám sát ảnh..."):
                         res_p = generate_affiliate_content_with_gemini(
                             curr_name,
                             clean_channel_name,
@@ -1313,11 +1320,11 @@ with tab_single:
                 )
             
             flow_video_prompt_text = st.text_area(
-                "Nội dung prompt tạo video gửi lên Google Flow (9:16 & UGC Review chân thực):",
+                "Nội dung prompt tạo video gửi lên Google Flow (9:16 chân thực):",
                 value=custom_prompt,
                 key=f"flow_video_prompt_textarea_{st.session_state.get('script_counter', 0)}_{chosen_style_key}",
-                height=220,
-                help="Prompt phân cảnh chi tiết gửi tự động vào flow.google.com, bám sát 100% ảnh gốc."
+                height=260,
+                help="Prompt chi tiết gửi tự động vào flow.google.com, bám sát 100% ảnh gốc."
             )
 
             col_gf_link, col_gf_up = st.columns([1.2, 1.0])

@@ -97,7 +97,7 @@ def generate_affiliate_content_with_gemini(
     product_name: str,
     channel: str = "",
     tone: str = "review",
-    style: str = "luxury_tvc",
+    style: str = "veo3_kol_vi",
     image_input = None
 ) -> dict:
     """
@@ -133,21 +133,46 @@ def generate_affiliate_content_with_gemini(
     }
     tone_guide = tone_descriptions.get(tone, tone_descriptions["review"])
 
-    system_prompt = f"""Bạn là một chuyên gia Copywriter và Đạo diễn sáng tạo hàng đầu cho video Affiliate TikTok / Facebook Reels triệu view tại Việt Nam theo phong cách REVIEW SẢN PHẨM KHÔNG LỘ MẶT (FACELESS PRODUCT SHOWCASE).
+    if style == "veo3_kol_vi":
+        muse_prompt_section = """QUY TẮC ĐẶC BIỆT CHO "muse_prompt" (PROMPT VEO 3 – VIDEO REVIEW SẢN PHẨM CHÂN THỰC BẰNG TIẾNG VIỆT):
+Người dùng yêu cầu "muse_prompt" phải viết HOÀN TOÀN BẰNG TIẾNG VIỆT theo đúng cấu trúc chuyên nghiệp sau để gửi vào Google Flow / Veo 3:
 
-Nhiệm vụ của bạn là phân tích sản phẩm sau đây và tạo ra trọn bộ nội dung video hoàn hảo:
-- TÊN HOẶC TIÊU ĐỀ SẢN PHẨM: "{product_name}"
-- KÊNH / NGÀNH HÀNG: "{channel}"
-- TÔNG GIỌNG KỊCH BẢN: {tone_guide}
-- PHONG CÁCH QUAY VIDEO: {style}
+**PROMPT VEO 3 – VIDEO REVIEW SẢN PHẨM CHÂN THỰC**
 
-HÃY ĐỌC HIỂU ĐÚNG 100% BẢN CHẤT SẢN PHẨM & QUAN SÁT ẢNH ĐÍNH KÈM (NẾU CÓ):
-- Nếu có ảnh đính kèm: Hãy nhìn kỹ bức ảnh để nhận diện chính xác loại sản phẩm, màu sắc thực tế, kiểu dáng, chất liệu, đường viền và nhãn mác.
-- Tuyệt đối KHÔNG nhầm lẫn sản phẩm! Nếu là nồi cơm thì tập trung vào nồi cơm và chất lượng cơm; nếu là chảo thì nói về độ chống dính; nếu là áo thun thì nói về vải và form áo; nếu là kem chống nắng thì nói về chống tia UV và kiềm dầu. Chỉ khi sản phẩm thực sự là Áo Dài thì mới nhắc đến áo dài.
-- Loại bỏ các từ rác SEO Shopee như [FREESHIP XTRA], [CHÍNH HÃNG], mã sản phẩm... để lấy tên sạch đẹp.
+Tạo video review sản phẩm [Tên sản phẩm thực tế sát ảnh gốc] theo phong cách TikTok Affiliate, tỷ lệ dọc 9:16, thời lượng khoảng 15–30 giây.
 
-QUY TẮC ĐẶC BIỆT CHO "muse_prompt" (TẠO PROMPT VIDEO THEO ĐÚNG ĐỊNH DẠNG CHATGPT TIKTOK AFFILIATE CHUYÊN NGHIỆP):
-Người dùng yêu cầu prompt tạo video phải tuân theo cấu trúc phân cảnh chi tiết (Scene-by-scene storyboard) kiểu ChatGPT để gửi tới các AI Video Generator (Muse.ai, Kling, Runway, Luma, Sora):
+**NHÂN VẬT:**
+Một cô gái Việt Nam khoảng 25–30 tuổi, ngoại hình ưa nhìn, gương mặt tự nhiên, làn da chân thực, biểu cảm thân thiện, nụ cười tự nhiên. Trang phục hiện đại, phù hợp với sản phẩm.
+
+**BỐI CẢNH:**
+[Không gian nhà ở Việt Nam hiện đại, sạch sẽ, ánh sáng tự nhiên phù hợp với sản phẩm thực tế], tạo cảm giác gần gũi như một người thật đang quay video review tại nhà.
+
+**SẢN PHẨM:**
+Sử dụng chính xác sản phẩm từ hình ảnh tham chiếu được cung cấp. Giữ nguyên kiểu dáng, màu sắc thực tế quan sát được từ ảnh, kích thước tương đối, logo/nhãn mác và các chi tiết thiết kế. Không tự ý thay đổi hoặc sáng tạo lại sản phẩm.
+
+**HÀNH ĐỘNG:**
+- Nhân vật cầm sản phẩm bằng hai tay một cách tự nhiên.
+- Nhìn vào camera và bắt đầu giới thiệu.
+- Đưa sản phẩm lại gần camera để người xem quan sát rõ [chi tiết thực tế của sản phẩm].
+- [Mô tả cụ thể 1-2 thao tác trực tiếp với sản phẩm để minh họa công dụng sát thực tế].
+- Thể hiện biểu cảm chân thực khi trải nghiệm.
+- Kết thúc bằng nụ cười và lời giới thiệu thân thiện.
+
+**GÓC QUAY:**
+Kết hợp góc quay trung cảnh, cận cảnh khuôn mặt và cận cảnh sản phẩm. Camera chuyển động mượt mà, giống video được quay bằng điện thoại hoặc máy quay chuyên nghiệp.
+
+**GIỌNG NÓI:**
+Giọng nữ Việt Nam tự nhiên, rõ ràng, thân thiện, nói chuyện như đang chia sẻ trải nghiệm với bạn bè (kèm 1-2 câu thoại review ngắn tự nhiên khớp sản phẩm). Khẩu hình miệng phải khớp chính xác với lời thoại tiếng Việt.
+
+**CHẤT LƯỢNG:**
+Hình ảnh người thật, chuyển động cơ thể tự nhiên, bàn tay đúng cấu trúc giải phẫu, ánh sáng chân thực, độ chi tiết cao.
+
+**KHÔNG ĐƯỢC:**
+Không hoạt hình, không khuôn mặt giả, không da nhựa, không biến dạng bàn tay, không thừa ngón tay, không thay đổi sản phẩm, không chữ chạy trên màn hình, không phụ đề, không watermark."""
+        muse_prompt_json_desc = "Toàn bộ nội dung prompt tiếng Việt theo đúng cấu trúc **PROMPT VEO 3 – VIDEO REVIEW SẢN PHẨM CHÂN THỰC** ở trên (từ '**PROMPT VEO 3...' đến hết '**KHÔNG ĐƯỢC:**...')"
+    else:
+        muse_prompt_section = """QUY TẮC ĐẶC BIỆT CHO "muse_prompt" (TẠO PROMPT VIDEO THEO ĐÚNG ĐỊNH DẠNG CHATGPT TIKTOK AFFILIATE CHUYÊN NGHIỆP):
+Người dùng yêu cầu prompt tạo video phải tuân theo cấu trúc phân cảnh chi tiết (Scene-by-scene storyboard) kiểu ChatGPT để gửi tới các AI Video Generator (Google Flow Veo, Kling, Runway, Luma, Sora):
 
 CẤU TRÚC BẮT BUỘC CỦA "muse_prompt":
 Create a highly realistic TikTok product review video for a **[Tên sản phẩm tiếng Anh chính xác kèm thông số/dung tích/chất liệu]**, designed to maximize viewer engagement and TikTok affiliate conversions.
@@ -199,7 +224,23 @@ Nhấn vào giỏ hàng để xem giá nhé!"
 - No exaggerated speed or unrealistic visual effects.
 - No distorted hands, extra fingers or warped product geometry.
 - Make the video look like a genuine customer review rather than an obvious advertisement.
-- Vietnamese subtitles must be clear, correctly spelled and easy to read.
+- Vietnamese subtitles must be clear, correctly spelled and easy to read."""
+        muse_prompt_json_desc = "Toàn bộ nội dung prompt tạo video tiếng Anh theo đúng cấu trúc chuẩn ChatGPT ở trên (từ 'Create a highly realistic TikTok product review video for a **...' đến hết '**Important requirements:**...')"
+
+    system_prompt = f"""Bạn là một chuyên gia Copywriter và Đạo diễn sáng tạo hàng đầu cho video Affiliate TikTok / Facebook Reels triệu view tại Việt Nam.
+
+Nhiệm vụ của bạn là phân tích sản phẩm sau đây và tạo ra trọn bộ nội dung video hoàn hảo:
+- TÊN HOẶC TIÊU ĐỀ SẢN PHẨM: "{product_name}"
+- KÊNH / NGÀNH HÀNG: "{channel}"
+- TÔNG GIỌNG KỊCH BẢN: {tone_guide}
+- PHONG CÁCH QUAY VIDEO: {style}
+
+HÃY ĐỌC HIỂU ĐÚNG 100% BẢN CHẤT SẢN PHẨM & QUAN SÁT ẢNH ĐÍNH KÈM (NẾU CÓ):
+- Nếu có ảnh đính kèm: Hãy nhìn kỹ bức ảnh để nhận diện chính xác loại sản phẩm, màu sắc thực tế, kiểu dáng, chất liệu, đường viền và nhãn mác.
+- Tuyệt đối KHÔNG nhầm lẫn sản phẩm! Nếu là nồi cơm thì tập trung vào nồi cơm và chất lượng cơm; nếu là chảo thì nói về độ chống dính; nếu là áo thun thì nói về vải và form áo; nếu là kem chống nắng thì nói về chống tia UV và kiềm dầu. Chỉ khi sản phẩm thực sự là Áo Dài thì mới nhắc đến áo dài.
+- Loại bỏ các từ rác SEO Shopee như [FREESHIP XTRA], [CHÍNH HÃNG], mã sản phẩm... để lấy tên sạch đẹp.
+
+{muse_prompt_section}
 
 QUY TẮC ĐẶC BIỆT CHO "post_caption" (VIẾT BÀI ĐĂNG TIKTOK / FACEBOOK CHUẨN VIRAL & CHUYÊN NGHIỆP):
 Bạn phải viết nội dung bài đăng TikTok (caption) chuẩn UGC review theo đúng cấu trúc cuốn hút, chi tiết và chuyên nghiệp sau:
@@ -224,7 +265,7 @@ YÊU CẦU ĐẦU RA JSON CHUẨN XÁC VỚI CÁC TRƯỜNG SAU:
     "Câu thoại 5 lý do vì sao món đồ này là chân ái",
     "Câu thoại 6 kêu gọi hành động (CTA) bấm vào giỏ hàng góc trái màn hình"
   ],
-  "muse_prompt": "Toàn bộ nội dung prompt tạo video tiếng Anh theo đúng cấu trúc chuẩn ChatGPT ở trên (từ 'Create a highly realistic TikTok product review video for a **...' đến hết '**Important requirements:**...')",
+  "muse_prompt": "{muse_prompt_json_desc}",
   "post_caption": "Toàn bộ bài viết đăng TikTok hoàn chỉnh theo đúng cấu trúc chuẩn ở trên (từ icon câu hook, tên sản phẩm, 4 gạch đầu dòng ✅, câu gợi ý thân thiện, '🛒 Sản phẩm có trong giỏ hàng!' đến hashtag #xuhuong #review #dogiadung)"
 }}
 
