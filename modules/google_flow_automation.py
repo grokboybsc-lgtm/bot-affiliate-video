@@ -519,7 +519,7 @@ def _open_flow_project(page, account_slot: int = 0) -> bool:
 
 
 def _configure_flow_video_settings(page) -> None:
-    """Bật chế độ tạo Video (Omni 1.2 Flash, Thành phần, tỷ lệ 9:16, x1 kết quả)."""
+    """Bật chế độ tạo Video mặc định: Omni 1.2 Flash, Thành phần, 9:16, 360p, 15 giây, x1 (20 tín dụng)."""
     _ensure_normal_composer_mode(page)
     settings_btn = page.locator("button[aria-label*='Điều kiện kích hoạt cài đặt' i]:visible").first
     if not settings_btn.is_visible(timeout=4000):
@@ -527,7 +527,7 @@ def _configure_flow_video_settings(page) -> None:
 
     settings_btn.click()
     time.sleep(1)
-    for opt_text in ["Video", "Thành phần", "9:16", "x1"]:
+    for opt_text in ["Video", "Thành phần", "9:16", "360p", "x1"]:
         try:
             opt = page.locator(f".cdk-overlay-container [role='radio']:has-text('{opt_text}')").first
             if opt.count() > 0 and opt.is_visible(timeout=1500):
@@ -548,12 +548,22 @@ def _configure_flow_video_settings(page) -> None:
                 if omni_opt.count() > 0 and omni_opt.is_visible(timeout=1500):
                     omni_opt.click()
                     time.sleep(0.35)
-                    # Xác nhận lại 9:16 và x1 sau khi đổi mô hình
-                    for opt_text in ["9:16", "x1"]:
+                    for opt_text in ["9:16", "360p", "x1"]:
                         opt = page.locator(f".cdk-overlay-container [role='radio']:has-text('{opt_text}')").first
                         if opt.count() > 0 and opt.is_visible(timeout=1000) and opt.get_attribute("aria-checked") != "true":
                             opt.click()
                             time.sleep(0.25)
+    except Exception:
+        pass
+
+    # Kéo thanh Độ dài lên tối đa 15 giây
+    try:
+        slider = page.locator(".cdk-overlay-container mat-slider.duration-slider, .cdk-overlay-container input[aria-label='Độ dài']").first
+        if slider.count() > 0:
+            box = slider.bounding_box()
+            if box and box["width"] > 10:
+                page.mouse.click(box["x"] + box["width"] - 2, box["y"] + box["height"] / 2)
+                time.sleep(0.35)
     except Exception:
         pass
 
@@ -840,7 +850,7 @@ def generate_video_from_google_flow(
                 pb.fill((prompt or "").strip()[:3000])
                 time.sleep(0.8)
 
-                # Nếu thiếu tín dụng ở mức 720p (24 tín dụng), tự động hạ xuống 360p (8 tín dụng)
+                # Nếu thiếu tín dụng ở mức 15 giây (20 tín dụng), tự động hạ độ dài về mức nhẹ (~8 giây / 8 tín dụng)
                 warn_btn = page.locator("button.prompt-warning-button:visible, button[aria-label*='không đủ tín dụng' i]:visible").first
                 if warn_btn.count() > 0 and warn_btn.is_visible(timeout=800):
                     try:
@@ -851,7 +861,13 @@ def generate_video_from_google_flow(
                             r360 = page.locator(".cdk-overlay-container [role='radio']:has-text('360p')").first
                             if r360.count() > 0 and r360.is_visible(timeout=1500):
                                 r360.click()
-                                time.sleep(0.4)
+                                time.sleep(0.3)
+                            slider = page.locator(".cdk-overlay-container mat-slider.duration-slider, .cdk-overlay-container input[aria-label='Độ dài']").first
+                            if slider.count() > 0:
+                                box = slider.bounding_box()
+                                if box and box["width"] > 10:
+                                    page.mouse.click(box["x"] + box["width"] * 0.42, box["y"] + box["height"] / 2)
+                                    time.sleep(0.35)
                             page.keyboard.press("Escape")
                             time.sleep(0.8)
                     except Exception:
