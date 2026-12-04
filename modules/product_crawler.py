@@ -4,7 +4,7 @@ import json
 import requests
 from io import BytesIO
 from PIL import Image
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 
 HEADERS = {
     "User-Agent": (
@@ -36,9 +36,10 @@ def clean_product_title(title: str) -> str:
     title = re.sub(r'\|\s*Tiki.*$', '', title, flags=re.IGNORECASE)
     title = re.sub(r'\[.*?\]\s*', '', title)  # Bỏ mã [Mã FREESHIP]
     title = re.sub(r'\(.*?\)\s*$', '', title) # Bỏ các ghi chú đuôi như (Có sẵn)
+    title = re.sub(r'\s*#\S+', '', title)     # Bỏ hashtag #...
     title = re.sub(r'\.{2,}', '', title)      # Bỏ dấu ... ở đuôi
     title = re.sub(r'^\s*Mua\s+', '', title, flags=re.IGNORECASE) # Bỏ chữ Mua ở đầu
-    title = re.sub(r'[\,\.\s]+$', '', title)  # Bỏ dấu chấm phẩy thừa ở cuối
+    title = re.sub(r'[\,\.\s\-]+$', '', title)  # Bỏ dấu phẩy/gạch nối thừa ở cuối
     title = re.sub(r'\s+', ' ', title).strip()
     return title
 
@@ -48,7 +49,7 @@ def search_high_res_product_images(query: str, max_results: int = 8) -> list[str
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
     }
-    clean_query = query.strip()
+    clean_query = re.sub(r'\s*#\S+', '', query or '').strip()[:90]
     url = f"https://www.bing.com/images/async?q={clean_query}&first=1&count=16&scenario=ImageBasicHover&datsrc=N_I&layout=RowBased&mmasync=1"
     try:
         res = requests.get(url, headers=headers, timeout=6)
@@ -199,52 +200,114 @@ def extract_from_shopee_input(raw_input: str) -> tuple[str, list[str]]:
 
     return title, img_urls
 
+_BLOCKED_TIKTOK_TITLES = {
+    "security check",
+    "tiktok shop",
+    "tiktok",
+    "tiktok - make your day",
+    "just a moment",
+    "access denied",
+    "verify to continue",
+}
+
+
+def _extract_tiktok_og_info(url: str) -> tuple[str, str]:
+    """Bóc tên và ảnh sản phẩm gốc từ tham số og_info trong URL chuyển hướng của TikTok Shop."""
+    if not url or "og_info=" not in url:
+        return "", ""
+    try:
+        qs = parse_qs(urlparse(url).query)
+        og_raw = qs.get("og_info", [""])[0]
+        if not og_raw:
+            return "", ""
+        og = json.loads(og_raw)
+        og_title = clean_product_title(str(og.get("title") or ""))
+        og_image = str(og.get("image") or "").strip()
+        return og_title, og_image
+    except Exception:
+        return "", ""
+
+
 def extract_from_tiktok_input(raw_input: str) -> tuple[str, list[str]]:
-    """Trích xuất tên và danh sách URL ảnh từ TikTok Shop"""
+    """Trích xuất tên và danh sách URL ảnh từ TikTok Shop (bao gồm link rút gọn vt.tiktok.com)."""
     title = ""
     img_urls = []
 
     m_url = re.search(r'(https?://[^\s]+)', raw_input)
     target_url = m_url.group(1) if m_url else raw_input.strip()
 
+    # 1. Thử bóc trực tiếp từ URL người dùng dán nếu đã có sẵn og_info
+    og_t, og_i = _extract_tiktok_og_info(target_url)
+    if og_t:
+        title = og_t
+    if og_i:
+        img_urls.append(og_i)
+
+    # 2. Theo dõi redirect của link rút gọn (vt.tiktok.com / vm.tiktok.com) để lấy Location chứa og_info
     session = requests.Session()
     session.headers.update(HEADERS)
     html = ""
     try:
+        r_hop = session.get(target_url, allow_redirects=False, timeout=8)
+        loc = r_hop.headers.get("location") or ""
+        if loc:
+            hop_t, hop_i = _extract_tiktok_og_info(loc)
+            if hop_t and not title:
+                title = hop_t
+            if hop_i and hop_i not in img_urls:
+                img_urls.append(hop_i)
+    except Exception:
+        pass
+
+    try:
         resp = session.get(target_url, allow_redirects=True, timeout=8)
+        for hist_u in [h.url for h in resp.history] + [resp.url]:
+            h_t, h_i = _extract_tiktok_og_info(hist_u)
+            if h_t and not title:
+                title = h_t
+            if h_i and h_i not in img_urls:
+                img_urls.append(h_i)
         html = resp.text
     except Exception:
         pass
 
-    # Nếu không lấy được bằng headers thông thường, thử với social bot header
-    if not html or "<title>" not in html.lower():
-        try:
-            bot_resp = requests.get(target_url, headers={'User-Agent': 'Twitterbot/1.0'}, timeout=8)
-            if bot_resp.status_code == 200:
-                html = bot_resp.text
-        except Exception:
-            pass
+    # Nếu chưa lấy được từ og_info và HTML bị trống, thử với social bot header
+    if (not html or "<title>" not in html.lower()) and not title:
+        for bot_ua in ['facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'Twitterbot/1.0']:
+            try:
+                bot_resp = requests.get(target_url, headers={'User-Agent': bot_ua}, timeout=8)
+                if bot_resp.status_code == 200 and bot_resp.text:
+                    html = bot_resp.text
+                    break
+            except Exception:
+                pass
 
     if html:
-        # Tiêu đề từ OpenGraph hoặc title tag
-        m_og_title = re.search(r'<meta\s+(?:property|name)=["\']og:title["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
-        if m_og_title:
-            title = clean_product_title(m_og_title.group(1))
-        else:
-            m_title_tag = re.search(r'<title>(.*?)</title>', html, re.IGNORECASE)
-            if m_title_tag:
-                title = clean_product_title(m_title_tag.group(1))
+        is_blocked_page = any(b in html.lower() for b in ["<title>security check</title>", "verify to continue"])
+        if not is_blocked_page:
+            if not title:
+                m_og_title = re.search(r'<meta\s+(?:property|name)=["\']og:title["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
+                if m_og_title:
+                    cand = clean_product_title(m_og_title.group(1))
+                    if cand and cand.lower() not in _BLOCKED_TIKTOK_TITLES:
+                        title = cand
+                else:
+                    m_title_tag = re.search(r'<title>(.*?)</title>', html, re.IGNORECASE)
+                    if m_title_tag:
+                        cand = clean_product_title(m_title_tag.group(1))
+                        if cand and cand.lower() not in _BLOCKED_TIKTOK_TITLES:
+                            title = cand
 
-        # Tìm ảnh từ thẻ OpenGraph
-        m_og_img = re.search(r'<meta\s+(?:property|name)=["\']og:image["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
-        if m_og_img:
-            img_urls.append(m_og_img.group(1))
+            m_og_img = re.search(r'<meta\s+(?:property|name)=["\']og:image["\']\s+content=["\'](.*?)["\']', html, re.IGNORECASE)
+            if m_og_img:
+                u_og = m_og_img.group(1)
+                if "tts-logo" not in u_og.lower() and u_og not in img_urls:
+                    img_urls.append(u_og)
 
-        # Tìm ảnh CDN TikTok
-        tiktok_imgs = re.findall(r'https?://[a-zA-Z0-9\.\-_]+\.(?:ibyteimg\.com|tiktokcdn\.com|byteoversea\.com)/[a-zA-Z0-9\.\-_/]+', html)
-        for t_img in tiktok_imgs:
-            if any(ext in t_img.lower() for ext in ['.jpg', '.jpeg', '.png', '.webp', 'tplv']) and t_img not in img_urls:
-                img_urls.append(t_img)
+            tiktok_imgs = re.findall(r'https?://[a-zA-Z0-9\.\-_]+\.(?:ibyteimg\.com|tiktokcdn\.com|byteoversea\.com)/[a-zA-Z0-9\.\-_/]+', html)
+            for t_img in tiktok_imgs:
+                if any(ext in t_img.lower() for ext in ['.jpg', '.jpeg', '.png', '.webp', 'tplv']) and "tts-logo" not in t_img.lower() and t_img not in img_urls:
+                    img_urls.append(t_img)
 
     return title, img_urls
 
