@@ -69,6 +69,21 @@ def download_video_from_url(url: str, output_path: str) -> str:
     print(f"[B-Roll] Đã tải video thành công: {output_path}")
     return output_path
 
+def _video_has_audio(video_path: str) -> bool:
+    """Kiểm tra file video đầu vào có luồng âm thanh hay không."""
+    try:
+        res = subprocess.run(
+            [FFMPEG_PATH, "-i", video_path],
+            stderr=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            text=True,
+            errors="ignore",
+        )
+        return "Audio:" in (res.stderr or "")
+    except Exception:
+        return False
+
+
 def render_broll_video(
     video_path: str,
     audio_path: str,
@@ -76,19 +91,20 @@ def render_broll_video(
     output_video_path: str,
     bgm_path: str = None,
     flip_horizontal: bool = False,
-    framing_mode: str = "fit_black"
+    framing_mode: str = "fit_black",
+    keep_original_duration_and_audio: bool = False,
+    allow_boomerang: bool = True,
 ) -> str:
     """
-    Biến video gốc từ Muse.ai / Douyin / nguồn khác thành video Affiliate chuẩn TikTok (1080x1920):
-    - Bảo toàn 100% khung hình gốc không bị cắt xén 2 bên (Framing mode: 'blur' hoặc 'fit_black').
-    - Loại bỏ âm thanh gốc, thay bằng giọng đọc thuyết minh AI chuẩn thời lượng.
-    - Cân chỉnh màu sắc (Saturation +12%, Contrast +5%) giúp video rực rỡ, hút mắt.
-    - Khắc phụ đề tiếng Việt đồng bộ (nếu có).
-    - Hòa âm giọng đọc thuyết minh + nhạc nền bắt tai.
+    Chuẩn hóa video gốc thành video Affiliate chuẩn TikTok (1080x1920):
+    - Bảo toàn 100% khung hình gốc không bị cắt xén 2 bên (Framing mode: 'blur', 'fit_black' hoặc 'crop').
+    - Nếu keep_original_duration_and_audio=True và video có sẵn âm thanh: giữ nguyên đúng thời lượng gốc (vd 15s) & tiếng nói khớp khẩu hình.
+    - Ngược lại: thay bằng giọng đọc thuyết minh AI (chỉ dùng Ping-Pong Boomerang khi allow_boomerang=True).
     """
     from modules.video_engine import get_audio_duration
-    
-    duration = get_audio_duration(audio_path)
+
+    use_native_audio = bool(keep_original_duration_and_audio and _video_has_audio(video_path))
+    duration = get_video_duration(video_path) if use_native_audio else get_audio_duration(audio_path)
     width = VIDEO_CONFIG["width"]
     height = VIDEO_CONFIG["height"]
     fps = VIDEO_CONFIG["fps"]
@@ -132,40 +148,56 @@ def render_broll_video(
             f"[bg][fg]overlay=(W-w)/2:(H-h)/2,eq=saturation=1.12:contrast=1.05{sub_filter_str}[v]"
         )
 
-    # 3. Kéo dài video mượt mà bằng kỹ thuật Ping-Pong Boomerang nếu video ngắn hơn âm thanh (tránh giật cắt)
+    # 3. Nếu giữ nguyên thời lượng & tiếng gốc: không lặp, không tua ngược
     seamless_video = video_path
-    temp_seamless = os.path.join(os.path.dirname(output_video_path), f"seamless_{os.path.basename(video_path)}")
-    try:
-        seamless_video = create_seamless_extended_video(video_path, duration, temp_seamless)
-    except Exception as ext_err:
-        print(f"[B-Roll Engine] Cảnh báo tối ưu độ mượt video: {ext_err}")
+    if not use_native_audio and allow_boomerang:
+        temp_seamless = os.path.join(os.path.dirname(output_video_path), f"seamless_{os.path.basename(video_path)}")
+        try:
+            seamless_video = create_seamless_extended_video(video_path, duration, temp_seamless)
+        except Exception as ext_err:
+            print(f"[B-Roll Engine] Cảnh báo tối ưu độ mượt video: {ext_err}")
 
     # 4. Khởi tạo lệnh FFmpeg
-    cmd = [
-        FFMPEG_PATH, "-y",
-        "-stream_loop", "-1",
-        "-i", seamless_video,
-        "-i", audio_path
-    ]
-
-    if bgm_path and os.path.exists(bgm_path):
-        # Trộn giọng đọc thuyết minh nổi bật (volume 1.35) và nhạc nền êm dịu (volume 0.08)
-        # Chuẩn hóa Stereo 44.1kHz cho cả 2 luồng trước khi amix để bảo đảm 100% âm thanh chuẩn phát sóng
-        cmd.extend([
-            "-i", bgm_path,
-            "-filter_complex",
-            f"{video_v_filter};[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35[a1];[2:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.08[a2];[a1][a2]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
-            "-map", "[v]",
-            "-map", "[a]"
-        ])
+    has_bgm = bool(bgm_path and os.path.exists(bgm_path))
+    if use_native_audio:
+        cmd = [FFMPEG_PATH, "-y", "-i", seamless_video]
+        if has_bgm:
+            cmd.extend([
+                "-i", bgm_path,
+                "-filter_complex",
+                f"{video_v_filter};[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.15[a1];[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.08[a2];[a1][a2]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
+                "-map", "[v]",
+                "-map", "[a]",
+            ])
+        else:
+            cmd.extend([
+                "-filter_complex",
+                f"{video_v_filter};[0:a]aresample=44100,aformat=channel_layouts=stereo[a]",
+                "-map", "[v]",
+                "-map", "[a]",
+            ])
     else:
-        # Xuất giọng đọc AI Stereo 44.1kHz trong trẻo, không nhạc nền để ghép nhạc hot trend trên TikTok/YouTube
-        cmd.extend([
-            "-filter_complex",
-            f"{video_v_filter};[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35[a]",
-            "-map", "[v]",
-            "-map", "[a]"
-        ])
+        cmd = [
+            FFMPEG_PATH, "-y",
+            "-stream_loop", "-1",
+            "-i", seamless_video,
+            "-i", audio_path
+        ]
+        if has_bgm:
+            cmd.extend([
+                "-i", bgm_path,
+                "-filter_complex",
+                f"{video_v_filter};[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35[a1];[2:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.08[a2];[a1][a2]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
+                "-map", "[v]",
+                "-map", "[a]"
+            ])
+        else:
+            cmd.extend([
+                "-filter_complex",
+                f"{video_v_filter};[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.35[a]",
+                "-map", "[v]",
+                "-map", "[a]"
+            ])
 
     cmd.extend([
         "-c:v", "libx264",

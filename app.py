@@ -1246,6 +1246,7 @@ with tab_single:
         flow_video_prompt_text = ""
         flow_direct_link = ""
         uploaded_flow_mp4 = None
+        keep_flow_native_audio = False
         broll_url = ""
         uploaded_video = None
 
@@ -1325,6 +1326,13 @@ with tab_single:
                 key=f"flow_video_prompt_textarea_{st.session_state.get('script_counter', 0)}_{chosen_style_key}",
                 height=260,
                 help="Prompt chi tiết gửi tự động vào flow.google.com, bám sát 100% ảnh gốc."
+            )
+
+            keep_flow_native_audio = st.checkbox(
+                "🎙️ Giữ nguyên thời lượng gốc (15s) & tiếng nói khớp khẩu hình của Google Flow (Không kéo dài thành 30s)",
+                value=(chosen_style_key == "veo3_kol_vi"),
+                key=f"cb_keep_flow_native_audio_{chosen_style_key}",
+                help="Bật để xuất đúng 100% video 15 giây & tiếng nói tiếng Việt khớp miệng do Google Flow tạo ra. Tắt nếu muốn ghép giọng đọc AI dài 25–30s của app."
             )
 
             col_gf_link, col_gf_up = st.columns([1.2, 1.0])
@@ -1491,7 +1499,9 @@ with tab_single:
                             output_video_path=output_video_path,
                             bgm_path=bgm_path,
                             flip_horizontal=False,
-                            framing_mode=selected_framing
+                            framing_mode=selected_framing,
+                            keep_original_duration_and_audio=keep_flow_native_audio,
+                            allow_boomerang=(chosen_style_key != "veo3_kol_vi")
                         )
 
                     elif "Dán link" in video_mode:
