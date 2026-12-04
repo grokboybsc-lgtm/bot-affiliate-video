@@ -678,14 +678,22 @@ def _upload_flow_reference_images(page, image_paths: list[str]) -> None:
 
 def _download_flow_video_file(page, context, output_path: str) -> bool:
     """Trích xuất file MP4 gốc từ modal chi tiết video Google Flow."""
-    time.sleep(2)
     vsrc = None
-    try:
-        vid_el = page.locator("video").first
-        if vid_el.is_visible(timeout=5000):
-            vsrc = vid_el.get_attribute("src")
-    except Exception:
-        pass
+    for _ in range(15):
+        time.sleep(1.0)
+        try:
+            vsrc = page.evaluate("""() => {
+                const vids = Array.from(document.querySelectorAll('video'));
+                for (const v of vids) {
+                    const s = v.getAttribute('src') || v.currentSrc || '';
+                    if (s.startsWith('http')) return s;
+                }
+                return null;
+            }""")
+            if vsrc:
+                break
+        except Exception:
+            pass
 
     if vsrc:
         try:
@@ -702,7 +710,7 @@ def _download_flow_video_file(page, context, output_path: str) -> bool:
 
     # Phương án dự phòng: bấm Tuỳ chọn khác -> Tải xuống
     try:
-        more_btn = page.locator("button[aria-label='Tuỳ chọn khác']").first
+        more_btn = page.locator("button[aria-label='Tuỳ chọn khác']:visible").first
         if more_btn.is_visible(timeout=3000):
             more_btn.click()
             time.sleep(0.8)
@@ -872,14 +880,23 @@ def generate_video_from_google_flow(
             except Exception:
                 pass
 
-            # Ghi nhận card cũ trước khi tải ảnh tham chiếu & gửi tạo
+            # Đính kèm ảnh sản phẩm vào khung prompt của tài khoản còn tín dụng trước khi ghi nhận baseline card
+            _upload_flow_reference_images(page, valid_images)
+
+            # Chuyển sang tab Video (nếu có) để chỉ theo dõi các card Video mới tạo, tránh nhận nhầm ảnh tải lên
+            try:
+                vid_filter = page.locator("button:has-text('videocam'):visible, button:has-text('Video'):visible").first
+                if vid_filter.count() > 0 and vid_filter.is_visible(timeout=1500):
+                    if "videocam" in (vid_filter.inner_text() or "").lower():
+                        vid_filter.click()
+                        time.sleep(1.0)
+            except Exception:
+                pass
+
             initial_asb_srcs = set(page.evaluate("""() => {
                 return Array.from(document.querySelectorAll("img[src*='/asb/']")).map(im => im.src);
             }"""))
             initial_more_count = page.locator("button[aria-label='Tuỳ chọn khác']").count()
-
-            # Đính kèm ảnh sản phẩm vào khung prompt của tài khoản còn tín dụng
-            _upload_flow_reference_images(page, valid_images)
 
             prompt_box.click()
             prompt_box.fill((prompt or "").strip()[:1500])
@@ -892,7 +909,7 @@ def generate_video_from_google_flow(
                 prompt_box.press("Enter")
             print(f"[Google Flow Video] Đã gửi yêu cầu tạo video trên tài khoản #{active_slot}, đang chờ Google Flow render...")
 
-            # Chờ card mới xuất hiện và render xong
+            # Chờ card VIDEO mới xuất hiện và render xong
             start_t = time.time()
             new_card_src = None
             while time.time() - start_t < timeout_seconds:
@@ -906,12 +923,18 @@ def generate_video_from_google_flow(
                     const imgs = Array.from(document.querySelectorAll("img[src*='/asb/']"));
                     for (const im of imgs) {
                         if (!initSrcs.includes(im.src)) {
-                            const card = im.closest('div');
-                            const cardTxt = (card?.parentElement?.innerText || '').trim();
-                            if (!cardTxt.includes('%') && !cardTxt.includes('Đang tạo')) {
+                            let box = im;
+                            for (let k = 0; k < 4; k++) if (box.parentElement) box = box.parentElement;
+                            const cardTxt = (box.innerText || '').trim();
+                            // Bỏ qua ảnh tĩnh upload (=s512-rw không có biểu tượng video)
+                            const isImgOnly = im.src.includes('=s512-rw') && !cardTxt.includes('play_circle') && !cardTxt.includes('360p') && !cardTxt.includes('720p');
+                            if (isImgOnly) continue;
+                            if (cardTxt.includes('%') || cardTxt.includes('Đang tạo')) {
+                                return {generating: cardTxt};
+                            }
+                            if (cardTxt.includes('play_circle') || cardTxt.includes('360p') || cardTxt.includes('720p') || cardTxt.includes('1080p') || !im.src.includes('=s512-rw')) {
                                 return {readySrc: im.src};
                             }
-                            return {generating: cardTxt};
                         }
                     }
                     return {waiting: true, imgCount: imgs.length};
@@ -925,12 +948,12 @@ def generate_video_from_google_flow(
                     print(f"[Google Flow Video] 🎉 Video mới đã render xong! Đang mở để tải MP4...")
                     break
 
-                # Trường hợp tab Video hiển thị card mới tăng số lượng nút Tuỳ chọn khác
+                # Trường hợp danh sách video tăng thêm mà ảnh bị đổi query param
                 curr_more = page.locator("button[aria-label='Tuỳ chọn khác']").count()
                 if curr_more > initial_more_count and time.time() - start_t > 20:
                     break
 
-            # Mở card mới nhất để tải MP4
+            # Mở đúng card VIDEO mới nhất để tải MP4
             opened = False
             if new_card_src:
                 target_img = page.locator(f"img[src='{new_card_src}']").first
@@ -938,15 +961,14 @@ def generate_video_from_google_flow(
                     target_img.click(force=True)
                     opened = True
             if not opened:
-                first_card = page.locator("img[src*='/asb/']").first
-                if first_card.count() > 0:
-                    first_card.click(force=True)
+                first_vid_card = page.locator("img[src*='/asb/']:not([src*='=s512-rw'])").first
+                if first_vid_card.count() > 0:
+                    first_vid_card.click(force=True)
                     opened = True
 
             if opened and _download_flow_video_file(page, context, output_path):
                 downloaded_path = output_path
             else:
-                debug_img = os.path.join(DIRS["temp"], "google_flow_debug.png")
                 page.screenshot(path=debug_img)
                 print(f"[Google Flow Video] ⚠️ Không thể tải video từ Google Flow sau {timeout_seconds}s.")
 
