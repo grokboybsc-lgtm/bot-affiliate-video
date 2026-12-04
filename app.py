@@ -1329,10 +1329,10 @@ with tab_single:
             )
 
             keep_flow_native_audio = st.checkbox(
-                "🎙️ Giữ nguyên thời lượng gốc (15s) & tiếng nói khớp khẩu hình của Google Flow (Không kéo dài thành 30s)",
-                value=(chosen_style_key == "veo3_kol_vi"),
-                key=f"cb_keep_flow_native_audio_{chosen_style_key}",
-                help="Bật để xuất đúng 100% video 15 giây & tiếng nói tiếng Việt khớp miệng do Google Flow tạo ra. Tắt nếu muốn ghép giọng đọc AI dài 25–30s của app."
+                "🎙️ Lấy luôn giọng đọc & thời lượng gốc từ video Google Flow (Không cần chạy TTS)",
+                value=True,
+                key="cb_keep_flow_native_audio",
+                help="Mặc định BẬT: Dùng thẳng tiếng nói & độ dài gốc của video từ flow.google.com, bỏ qua bước tạo giọng đọc TTS để xuất nhanh hơn."
             )
 
             col_gf_link, col_gf_up = st.columns([1.2, 1.0])
@@ -1388,39 +1388,50 @@ with tab_single:
         
         if create_btn:
             try:
-                with st.spinner("Đang xử lý nội dung, giọng đọc AI và render video..."):
+                skip_tts = bool("Google Flow" in video_mode and keep_flow_native_audio)
+                spinner_top_msg = (
+                    "Đang tạo video Google Flow (lấy luôn giọng đọc gốc từ video)..."
+                    if skip_tts else
+                    "Đang xử lý nội dung, giọng đọc AI và render video..."
+                )
+                with st.spinner(spinner_top_msg):
                     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
                     slug = (prod_name.strip().lower().replace(" ", "_")[:20] if prod_name.strip() else "sp_affiliate")
                     temp_dir = os.path.join(DIRS["temp"], f"job_{slug}_{timestamp}")
                     os.makedirs(temp_dir, exist_ok=True)
 
-                    # 1. Xử lý câu kịch bản từ text area (Lọc bỏ triệt để mọi tiền tố số thứ tự, 'Câu 1:', '[Hook]:')
-                    parsed_sentences = []
-                    prefix_pattern = r'^(?:\d+[\.\:\)\-]\s*|câu\s*\d+\s*[:\.\-–—]?\s*|\[.*?\]\s*|cảnh\s*\d+\s*[:\.\-–—]?\s*|phần\s*\d+\s*[:\.\-–—]?\s*|[:;–—\-_|\.\,\s]+)+'
-                    for line in edited_script_text.strip().splitlines():
-                        cleaned_line = line.strip()
-                        cleaned_line = re.sub(prefix_pattern, '', cleaned_line, flags=re.IGNORECASE).strip()
-                        if cleaned_line:
-                            parsed_sentences.append(cleaned_line)
+                    if skip_tts:
+                        # Lấy luôn giọng đọc từ video Google Flow -> bỏ qua bước tạo TTS
+                        audio_path = None
+                        active_subtitles = None
+                    else:
+                        # 1. Xử lý câu kịch bản từ text area (Lọc bỏ triệt để mọi tiền tố số thứ tự, 'Câu 1:', '[Hook]:')
+                        parsed_sentences = []
+                        prefix_pattern = r'^(?:\d+[\.\:\)\-]\s*|câu\s*\d+\s*[:\.\-–—]?\s*|\[.*?\]\s*|cảnh\s*\d+\s*[:\.\-–—]?\s*|phần\s*\d+\s*[:\.\-–—]?\s*|[:;–—\-_|\.\,\s]+)+'
+                        for line in edited_script_text.strip().splitlines():
+                            cleaned_line = line.strip()
+                            cleaned_line = re.sub(prefix_pattern, '', cleaned_line, flags=re.IGNORECASE).strip()
+                            if cleaned_line:
+                                parsed_sentences.append(cleaned_line)
 
-                    if not parsed_sentences:
-                        if prod_name.strip():
-                            with st.spinner("🧠 AI đang tự động viết kịch bản nhanh cho sản phẩm..."):
-                                res_auto = generate_affiliate_content_with_gemini(prod_name.strip(), clean_channel_name)
-                                parsed_sentences = [re.sub(prefix_pattern, '', s, flags=re.IGNORECASE).strip() for s in res_auto.get("script_sentences", []) if s.strip()]
-                                st.session_state["script_content"] = "\n".join(parsed_sentences)
-                                st.session_state["muse_prompt_content"] = res_auto.get("muse_prompt", "")
                         if not parsed_sentences:
-                            st.warning("⚠️ Kịch bản đang trống! Vui lòng tự nhập kịch bản hoặc bấm nút '🪄 AI Viết Kịch Bản' bên trái nhé.")
-                            st.stop()
+                            if prod_name.strip():
+                                with st.spinner("🧠 AI đang tự động viết kịch bản nhanh cho sản phẩm..."):
+                                    res_auto = generate_affiliate_content_with_gemini(prod_name.strip(), clean_channel_name)
+                                    parsed_sentences = [re.sub(prefix_pattern, '', s, flags=re.IGNORECASE).strip() for s in res_auto.get("script_sentences", []) if s.strip()]
+                                    st.session_state["script_content"] = "\n".join(parsed_sentences)
+                                    st.session_state["muse_prompt_content"] = res_auto.get("muse_prompt", "")
+                            if not parsed_sentences:
+                                st.warning("⚠️ Kịch bản đang trống! Vui lòng tự nhập kịch bản hoặc bấm nút '🪄 AI Viết Kịch Bản' bên trái nhé.")
+                                st.stop()
 
-                    # 2. Tạo Audio và Subtitles
-                    audio_path = os.path.join(temp_dir, "voice.mp3")
-                    srt_path = os.path.join(temp_dir, "subtitles.srt")
-                    create_voice_and_srt(parsed_sentences, audio_path, srt_path, voice=selected_voice, speed=voice_speed)
+                        # 2. Tạo Audio và Subtitles
+                        audio_path = os.path.join(temp_dir, "voice.mp3")
+                        srt_path = os.path.join(temp_dir, "subtitles.srt")
+                        create_voice_and_srt(parsed_sentences, audio_path, srt_path, voice=selected_voice, speed=voice_speed)
 
-                    # Xác định xem có chèn chữ / phụ đề lên video hay không
-                    active_subtitles = srt_path if enable_subtitles else None
+                        # Xác định xem có chèn chữ / phụ đề lên video hay không
+                        active_subtitles = srt_path if enable_subtitles else None
 
                     output_video_path = os.path.join(DIRS["output"], f"video_{slug}_{timestamp}.mp4")
                     bgm_path = os.path.join(DIRS["music"], "bgm_sample.mp3") if enable_bgm else None

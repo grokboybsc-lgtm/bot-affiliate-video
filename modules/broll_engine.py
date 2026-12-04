@@ -104,7 +104,10 @@ def render_broll_video(
     from modules.video_engine import get_audio_duration
 
     use_native_audio = bool(keep_original_duration_and_audio and _video_has_audio(video_path))
-    duration = get_video_duration(video_path) if use_native_audio else get_audio_duration(audio_path)
+    if use_native_audio or not audio_path or not os.path.exists(audio_path):
+        duration = get_video_duration(video_path)
+    else:
+        duration = get_audio_duration(audio_path)
     width = VIDEO_CONFIG["width"]
     height = VIDEO_CONFIG["height"]
     fps = VIDEO_CONFIG["fps"]
@@ -159,6 +162,7 @@ def render_broll_video(
 
     # 4. Khởi tạo lệnh FFmpeg
     has_bgm = bool(bgm_path and os.path.exists(bgm_path))
+    has_tts_audio = bool(audio_path and os.path.exists(audio_path))
     if use_native_audio:
         cmd = [FFMPEG_PATH, "-y", "-i", seamless_video]
         if has_bgm:
@@ -176,6 +180,12 @@ def render_broll_video(
                 "-map", "[v]",
                 "-map", "[a]",
             ])
+    elif not has_tts_audio:
+        cmd = [FFMPEG_PATH, "-y", "-i", seamless_video]
+        if has_bgm:
+            cmd.extend(["-i", bgm_path, "-filter_complex", f"{video_v_filter}", "-map", "[v]", "-map", "1:a"])
+        else:
+            cmd.extend(["-filter_complex", f"{video_v_filter}", "-map", "[v]", "-an"])
     else:
         cmd = [
             FFMPEG_PATH, "-y",
