@@ -69,7 +69,7 @@ def render_vertical_video(
     
     # Chỉ chèn phụ đề nếu subtitle_path hợp lệ và file tồn tại
     if subtitle_path and os.path.exists(subtitle_path):
-        clean_sub_path = subtitle_path.replace("\\", "/").replace(":", "\\:")
+        clean_sub_path = subtitle_path.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
         sub_style = (
             "force_style='Fontname=Arial,FontSize=15,"
             "PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=3,Outline=2,"

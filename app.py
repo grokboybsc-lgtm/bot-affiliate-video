@@ -6,6 +6,8 @@ import time
 import hashlib
 import socket
 import subprocess
+import traceback
+import unicodedata
 from datetime import datetime, timedelta
 import streamlit as st
 from PIL import Image
@@ -1414,7 +1416,8 @@ with tab_single:
                 )
                 with st.spinner(spinner_top_msg):
                     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    slug = (prod_name.strip().lower().replace(" ", "_")[:20] if prod_name.strip() else "sp_affiliate")
+                    raw_slug = unicodedata.normalize("NFKD", prod_name.strip().lower()).encode("ascii", "ignore").decode("ascii")
+                    slug = re.sub(r"[^a-z0-9]+", "_", raw_slug).strip("_")[:20] or "sp_affiliate"
                     temp_dir = os.path.join(DIRS["temp"], f"job_{slug}_{timestamp}")
                     os.makedirs(temp_dir, exist_ok=True)
 
@@ -1510,7 +1513,15 @@ with tab_single:
                                         output_path=os.path.join(temp_dir, "flow_video.mp4")
                                     )
                                 except RuntimeError as flow_err:
+                                    try:
+                                        with open(os.path.join(DIRS["temp"], "last_video_error.log"), "w", encoding="utf-8") as errf:
+                                            errf.write(traceback.format_exc())
+                                    except Exception:
+                                        pass
                                     st.error(str(flow_err))
+                                    debug_screen = os.path.join(DIRS["temp"], "google_flow_debug.png")
+                                    if os.path.exists(debug_screen):
+                                        st.image(debug_screen, caption="Ảnh màn hình trang Google Flow tại thời điểm lỗi")
                                     st.stop()
 
                         if not flow_gen_video or not os.path.exists(flow_gen_video):
@@ -1601,7 +1612,15 @@ with tab_single:
                     st.success("🎉 Tạo video thành công!")
                     st.session_state["latest_video"] = output_video_path
             except Exception as e:
+                try:
+                    with open(os.path.join(DIRS["temp"], "last_video_error.log"), "w", encoding="utf-8") as errf:
+                        errf.write(traceback.format_exc())
+                except Exception:
+                    pass
                 st.error(f"⚠️ Có lỗi xảy ra trong quá trình tạo video: {e}")
+                debug_screen = os.path.join(DIRS["temp"], "google_flow_debug.png")
+                if os.path.exists(debug_screen):
+                    st.image(debug_screen, caption="Ảnh chụp trạng thái Google Flow gần nhất")
                 st.info("💡 Mẹo: Kiểm tra lại đường link video hoặc tải file video MP4 trực tiếp lên web nhé!")
 
         # Hiển thị video player nếu đã có video

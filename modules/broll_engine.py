@@ -115,7 +115,7 @@ def render_broll_video(
     # 1. Xử lý phụ đề nếu có
     sub_filter_str = ""
     if subtitle_path and os.path.exists(subtitle_path):
-        clean_sub_path = subtitle_path.replace("\\", "/").replace(":", "\\:")
+        clean_sub_path = subtitle_path.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
         sub_style = (
             "force_style='Fontname=Arial,FontSize=15,"
             "PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=3,Outline=2,"
