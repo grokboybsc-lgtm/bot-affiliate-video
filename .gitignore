@@ -33,6 +33,7 @@ google_flow_profile/
 current_online_url.txt
 
 tunnel_pid.txt
+tunnel_provider.txt
 tunnel_ssh.log
 
 assets/muse_settings.json

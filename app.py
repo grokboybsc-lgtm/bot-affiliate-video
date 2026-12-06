@@ -64,7 +64,9 @@ from modules.google_flow_automation import (
 )
 from modules.tunnel_manager import (
     APP_PORT,
+    generate_qr_png_bytes,
     get_lan_ip,
+    get_live_tunnel_provider,
     get_live_tunnel_url,
     start_online_tunnel,
     stop_online_tunnel
@@ -153,8 +155,12 @@ with st.sidebar:
     with st.expander("📲 Kết Nối Điện Thoại (4G / Wi-Fi)", expanded=False):
         st.markdown("**📶 1. Ở Cùng Nhà (Mạng Wi-Fi - Khuyên dùng):**")
         _lan_ip = get_lan_ip()
-        st.code(f"http://{_lan_ip}:{APP_PORT}", language="text")
-        st.caption("👉 Link theo Wi-Fi nhà, mở trình duyệt điện thoại gõ vào là dùng ngay, cực mượt!")
+        _wifi_url = f"http://{_lan_ip}:{APP_PORT}"
+        st.code(_wifi_url, language="text")
+        _wifi_qr_bytes = generate_qr_png_bytes(_wifi_url)
+        if _wifi_qr_bytes:
+            st.image(_wifi_qr_bytes, caption="Quét mã QR Wi-Fi (cùng mạng nhà, nhanh & ổn định)", width=180)
+        st.caption("👉 Mở Camera / Zalo quét QR trên hoặc gõ link vào trình duyệt điện thoại.")
         
         st.markdown("---")
         st.markdown("**🌐 2. Dùng 4G / Ra Ngoài Đường:**")
@@ -162,24 +168,36 @@ with st.sidebar:
         live_url = get_live_tunnel_url(_APP_DIR)
         
         if live_url:
-            st.success(f"🟢 **Link 4G đang hoạt động:**\n[{live_url}]({live_url})")
+            _provider_label = get_live_tunnel_provider(_APP_DIR)
+            _prov_note = f" ({_provider_label})" if _provider_label else ""
+            st.success(f"🟢 **Link 4G đang hoạt động{_prov_note}:**\n[{live_url}]({live_url})")
             st.code(live_url, language="text")
-            if os.path.exists(qr_img_file):
-                st.image(qr_img_file, caption="Quét mã QR bằng Camera / Zalo", width=180)
-            if st.button("🛑 Tắt Link 4G", key="btn_stop_4g_sidebar", use_container_width=True):
-                stop_online_tunnel(_APP_DIR)
-                st.toast("🛑 Đã tắt đường hầm 4G.", icon="✅")
-                st.rerun()
+            _online_qr_bytes = generate_qr_png_bytes(live_url)
+            if _online_qr_bytes:
+                st.image(_online_qr_bytes, caption="Quét mã QR 4G bằng Camera / Zalo", width=180)
+            elif os.path.exists(qr_img_file):
+                st.image(qr_img_file, caption="Quét mã QR 4G bằng Camera / Zalo", width=180)
+            if ".lhr.life" in live_url:
+                st.caption("ℹ️ Link dự phòng `localhost.run` có thể tự đổi tên miền sau vài phút. Nếu không vào được hãy bấm **Làm mới QR** hoặc **Tạo lại Link 4G**.")
+            col_qr_r, col_qr_s = st.columns(2)
+            with col_qr_r:
+                if st.button("🔄 Làm mới QR", key="btn_refresh_4g_sidebar", use_container_width=True):
+                    st.rerun()
+            with col_qr_s:
+                if st.button("🛑 Tắt Link 4G", key="btn_stop_4g_sidebar", use_container_width=True):
+                    stop_online_tunnel(_APP_DIR)
+                    st.toast("🛑 Đã tắt đường hầm 4G.", icon="✅")
+                    st.rerun()
         else:
             st.warning("⚪ **Đường hầm 4G hiện chưa bật** (nên link 4G cũ không mở được).")
             if st.button("🚀 Bật Link 4G & Tạo Mã QR Ngay (1 Click)", key="btn_start_4g_sidebar", type="primary", use_container_width=True):
-                with st.spinner("🌐 Đang thiết lập đường link 4G bảo mật..."):
+                with st.spinner("🌐 Đang thiết lập đường link 4G bảo mật (có thể mất 5-15 giây)..."):
                     new_4g_url, provider_name, _ = start_online_tunnel(_APP_DIR, port=APP_PORT, detached=True)
                 if new_4g_url:
                     st.toast(f"🎉 Đã bật link 4G thành công qua {provider_name}!", icon="🚀")
                     st.rerun()
                 else:
-                    st.error("❌ Không thể khởi tạo link 4G. Vui lòng kiểm tra kết nối mạng hoặc thử mở `CHAY_ONLINE_4G.bat`.")
+                    st.error("❌ Không thể khởi tạo link 4G (Cloudflare & SSH đều lỗi hoặc mạng chặn tunnel). Bạn hãy dùng mã QR Wi-Fi ở trên hoặc chạy `CHAY_ONLINE_4G.bat`.")
 
     st.markdown("### 📱 Quản Lý Đa Kênh MXH")
     with st.expander("🌐 Kết Nối Đa Tài Khoản TikTok & Facebook", expanded=True):

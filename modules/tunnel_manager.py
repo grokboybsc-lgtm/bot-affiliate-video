@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import time
@@ -26,21 +27,63 @@ def is_port_in_use(port: int = APP_PORT) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def _is_pid_alive(pid: int) -> bool:
-    """Kiểm tra tiến trình theo PID có đang còn chạy không."""
+def generate_qr_png_bytes(url: str) -> bytes:
+    """Tạo ảnh PNG mã QR trong bộ nhớ (tránh cache file cũ trên UI)."""
+    if not url:
+        return b""
+    try:
+        import qrcode
+        img = qrcode.make(url.strip())
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return b""
+
+
+def _get_pid_process_name(pid: int) -> str:
+    """Trả về tên tiến trình (lowercase) theo PID trên Windows, hoặc '' nếu không tồn tại."""
     if not pid or pid <= 0:
-        return False
+        return ""
     try:
         if os.name == "nt":
             res = subprocess.run(
-                ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
                 capture_output=True, text=True, timeout=3
             )
-            return str(pid) in (res.stdout or "")
+            line = (res.stdout or "").strip().splitlines()
+            if not line:
+                return ""
+            first = line[0].strip()
+            if str(pid) not in first or first.startswith("INFO:"):
+                return ""
+            parts = [p.strip('"') for p in first.split(",")]
+            return parts[0].lower() if parts else ""
         os.kill(pid, 0)
-        return True
+        return "alive"
     except Exception:
+        return ""
+
+
+def _is_pid_alive(pid: int, expected_names: tuple[str, ...] = ()) -> bool:
+    """Kiểm tra tiến trình theo PID có đang còn chạy (và đúng tên nếu có) không."""
+    proc_name = _get_pid_process_name(pid)
+    if not proc_name:
         return False
+    if os.name == "nt" and expected_names:
+        return proc_name in tuple(n.lower() for n in expected_names)
+    return True
+
+
+def _clean_stale_tunnel_files(base_dir: str):
+    """Xóa các file trạng thái tunnel đã chết để tránh hiển thị link/QR hỏng."""
+    for fname in ("current_online_url.txt", "tunnel_pid.txt", "tunnel_provider.txt", "qr_code_online.png"):
+        fpath = os.path.join(base_dir, fname)
+        if os.path.exists(fpath):
+            try:
+                os.remove(fpath)
+            except Exception:
+                pass
 
 
 def is_tunnel_running(base_dir: str) -> bool:
@@ -50,7 +93,7 @@ def is_tunnel_running(base_dir: str) -> bool:
         try:
             with open(pid_file, "r", encoding="utf-8") as f:
                 pid = int(f.read().strip())
-            if _is_pid_alive(pid):
+            if _is_pid_alive(pid, expected_names=("cloudflared.exe", "ssh.exe")):
                 return True
         except Exception:
             pass
@@ -68,20 +111,17 @@ def is_tunnel_running(base_dir: str) -> bool:
 
 
 def stop_online_tunnel(base_dir: str):
-    """Tắt mọi đường hầm 4G đang chạy và dọn sạch file link cũ."""
+    """Tắt mọi đường hầm 4G đang chạy và dọn sạch file link/QR cũ."""
     pid_file = os.path.join(base_dir, "tunnel_pid.txt")
     if os.path.exists(pid_file):
         try:
             with open(pid_file, "r", encoding="utf-8") as f:
                 pid = int(f.read().strip())
             if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if _is_pid_alive(pid, expected_names=("cloudflared.exe", "ssh.exe")):
+                    subprocess.run(["taskkill", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
                 os.kill(pid, 15)
-        except Exception:
-            pass
-        try:
-            os.remove(pid_file)
         except Exception:
             pass
 
@@ -91,44 +131,188 @@ def stop_online_tunnel(base_dir: str):
     except Exception:
         pass
 
-    url_file = os.path.join(base_dir, "current_online_url.txt")
-    if os.path.exists(url_file):
+    _clean_stale_tunnel_files(base_dir)
+
+
+def _save_tunnel_artifacts(base_dir: str, url: str, pid: int, provider: str = ""):
+    """Lưu URL, PID, provider và ảnh mã QR cho đường hầm 4G đang chạy."""
+    clean_url = url.strip()
+    with open(os.path.join(base_dir, "current_online_url.txt"), "w", encoding="utf-8") as wf:
+        wf.write(clean_url)
+    if pid and pid > 0:
+        with open(os.path.join(base_dir, "tunnel_pid.txt"), "w", encoding="utf-8") as pf:
+            pf.write(str(pid))
+    if provider:
+        with open(os.path.join(base_dir, "tunnel_provider.txt"), "w", encoding="utf-8") as prf:
+            prf.write(provider.strip())
+    qr_bytes = generate_qr_png_bytes(clean_url)
+    if qr_bytes:
         try:
-            os.remove(url_file)
+            with open(os.path.join(base_dir, "qr_code_online.png"), "wb") as qf:
+                qf.write(qr_bytes)
         except Exception:
             pass
 
 
-def get_live_tunnel_url(base_dir: str) -> str:
-    """Lấy đường link 4G đang sống; tự động xóa nếu đường hầm đã tắt."""
-    url_file = os.path.join(base_dir, "current_online_url.txt")
-    if not is_tunnel_running(base_dir):
-        if os.path.exists(url_file):
+def _sync_rotated_ssh_url(base_dir: str, current_url: str) -> str:
+    """Nếu đang dùng localhost.run và log có domain xoay vòng mới, tự động cập nhật URL & QR."""
+    if ".lhr.life" not in (current_url or ""):
+        return current_url
+    ssh_log = os.path.join(base_dir, "tunnel_ssh.log")
+    if not os.path.exists(ssh_log):
+        return current_url
+    try:
+        with open(ssh_log, "r", encoding="utf-8", errors="ignore") as rf:
+            txt = rf.read()
+        matches = re.findall(r"(https://[a-zA-Z0-9\-\.]+\.lhr\.life)", txt)
+        if matches:
+            latest_url = matches[-1].strip()
+            if latest_url and latest_url != current_url.strip():
+                pid = 0
+                pid_file = os.path.join(base_dir, "tunnel_pid.txt")
+                if os.path.exists(pid_file):
+                    try:
+                        with open(pid_file, "r", encoding="utf-8") as pf:
+                            pid = int(pf.read().strip())
+                    except Exception:
+                        pid = 0
+                _save_tunnel_artifacts(base_dir, latest_url, pid, "Localhost.run Tunnel")
+                return latest_url
+    except Exception:
+        pass
+    return current_url
+
+
+def _get_ssl_context():
+    """Tạo SSL context dùng certifi nếu có (Python 3.15 trên Windows có thể thiếu root CA mặc định)."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def _resolve_via_doh_or_public(hostname: str) -> str:
+    """Phân giải hostname qua Cloudflare DoH (requests) để tránh làm router Wi-Fi cache NXDOMAIN quá sớm."""
+    if not hostname:
+        return ""
+    try:
+        import requests
+        r = requests.get(
+            "https://cloudflare-dns.com/dns-query",
+            params={"name": hostname, "type": "A"},
+            headers={"Accept": "application/dns-json"},
+            timeout=4,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            for ans in data.get("Answer", []):
+                if ans.get("type") == 1 and ans.get("data"):
+                    return ans["data"].strip()
+    except Exception:
+        pass
+    try:
+        out = subprocess.run(
+            ["nslookup", hostname, "1.1.1.1"],
+            capture_output=True, text=True, timeout=4
+        ).stdout or ""
+        ips = re.findall(r"Address:\s*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)", out)
+        ips = [ip for ip in ips if ip != "1.1.1.1"]
+        if ips:
+            return ips[-1]
+    except Exception:
+        pass
+    return ""
+
+
+def _wait_tunnel_reachable(url: str, max_wait_sec: float = 18.0, initial_delay: float = 3.0) -> bool:
+    """Chờ DNS đường hầm lan truyền và xác nhận phản hồi HTTP thật (qua 1.1.1.1 trước để tránh NXDOMAIN cache)."""
+    import http.client
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.hostname or ""
+    if initial_delay > 0:
+        time.sleep(initial_delay)
+
+    ctx = _get_ssl_context()
+    deadline = time.time() + max_wait_sec
+    while time.time() < deadline:
+        ip = _resolve_via_doh_or_public(host) if host else ""
+        if ip and host:
+            conn = None
             try:
-                os.remove(url_file)
+                raw_sock = socket.create_connection((ip, 443), timeout=4)
+                tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+                conn = http.client.HTTPSConnection(host, timeout=4)
+                conn.sock = tls_sock
+                conn.request("GET", "/", headers={"Host": host, "User-Agent": "Mozilla/5.0"})
+                resp = conn.getresponse()
+                if 200 <= resp.status < 500:
+                    return True
             except Exception:
                 pass
+            finally:
+                if conn:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        else:
+            try:
+                import requests
+                r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
+                if 200 <= r.status_code < 500:
+                    return True
+            except Exception:
+                pass
+        time.sleep(1.5)
+    return False
+
+
+def get_live_tunnel_url(base_dir: str) -> str:
+    """Lấy đường link 4G đang sống (tự đồng bộ nếu localhost.run xoay domain); tự dọn nếu đã tắt."""
+    url_file = os.path.join(base_dir, "current_online_url.txt")
+    if not is_tunnel_running(base_dir):
+        _clean_stale_tunnel_files(base_dir)
         return ""
     if os.path.exists(url_file):
         try:
             with open(url_file, "r", encoding="utf-8") as f:
-                return f.read().strip()
+                saved_url = f.read().strip()
+            return _sync_rotated_ssh_url(base_dir, saved_url)
         except Exception:
             return ""
     return ""
 
 
-def _save_tunnel_artifacts(base_dir: str, url: str, pid: int):
-    """Lưu URL, PID và ảnh mã QR cho đường hầm 4G đang chạy."""
-    with open(os.path.join(base_dir, "current_online_url.txt"), "w", encoding="utf-8") as wf:
-        wf.write(url.strip())
-    with open(os.path.join(base_dir, "tunnel_pid.txt"), "w", encoding="utf-8") as pf:
-        pf.write(str(pid))
+def get_live_tunnel_provider(base_dir: str) -> str:
+    """Đọc tên nhà cung cấp đường hầm đang chạy."""
+    prov_file = os.path.join(base_dir, "tunnel_provider.txt")
+    if os.path.exists(prov_file):
+        try:
+            with open(prov_file, "r", encoding="utf-8") as f:
+                return f.read().strip()
+        except Exception:
+            pass
+    return ""
+
+
+def _ensure_cloudflared(base_dir: str) -> str:
+    """Đảm bảo có cloudflared.exe; tự tải nếu chưa tồn tại."""
+    cf_exe = os.path.join(base_dir, "cloudflared.exe")
+    if os.path.exists(cf_exe):
+        return cf_exe
     try:
-        import qrcode
-        qrcode.make(url.strip()).save(os.path.join(base_dir, "qr_code_online.png"))
+        import urllib.request
+        cf_url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+        urllib.request.urlretrieve(cf_url, cf_exe)
+        if os.path.exists(cf_exe) and os.path.getsize(cf_exe) > 1_000_000:
+            return cf_exe
     except Exception:
         pass
+    return cf_exe if os.path.exists(cf_exe) else ""
 
 
 def start_online_tunnel(
@@ -139,7 +323,7 @@ def start_online_tunnel(
     """
     Khởi động đường hầm 4G với cơ chế dự phòng 2 tầng:
     - Tầng 1: Cloudflare Quick Tunnel (trycloudflare.com)
-    - Tầng 2 (Dự phòng tự động khi Cloudflare báo lỗi 429): SSH Tunnel qua localhost.run (lhr.life)
+    - Tầng 2 (Dự phòng tự động khi Cloudflare lỗi / 429): SSH Tunnel qua localhost.run (lhr.life)
     Trả về: (tunnel_url, provider_name, subprocess.Popen)
     """
     stop_online_tunnel(base_dir)
@@ -149,13 +333,13 @@ def start_online_tunnel(
         else (subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
     )
 
-    # Tầng 1: Cloudflare Tunnel (Thử tối đa 2 lần, chờ 4s nếu gặp giới hạn 429 tạm thời)
-    cf_exe = os.path.join(base_dir, "cloudflared.exe")
-    if os.path.exists(cf_exe):
+    # Tầng 1: Cloudflare Tunnel (Thử tối đa 2 lần, chờ 5s nếu gặp giới hạn 429 tạm thời)
+    cf_exe = _ensure_cloudflared(base_dir)
+    if cf_exe and os.path.exists(cf_exe):
         cf_log = os.path.join(base_dir, "cloudflared.log")
         for attempt in range(2):
             if attempt > 0:
-                time.sleep(4)
+                time.sleep(5)
             log_f = open(cf_log, "w", encoding="utf-8", errors="ignore")
             cf_proc = subprocess.Popen(
                 [cf_exe, "tunnel", "--protocol", "http2", "--url", f"http://127.0.0.1:{port}"],
@@ -164,10 +348,14 @@ def start_online_tunnel(
                 cwd=base_dir,
                 creationflags=creation_flags
             )
+            log_f.close()
+
             rate_limited = False
             found_url = ""
             for _ in range(36):
                 time.sleep(0.5)
+                if cf_proc.poll() is not None:
+                    break
                 try:
                     with open(cf_log, "r", encoding="utf-8", errors="ignore") as rf:
                         txt = rf.read()
@@ -176,17 +364,20 @@ def start_online_tunnel(
                         if m:
                             found_url = m.group(1)
                     if found_url and "Registered tunnel connection" in txt:
-                        time.sleep(2.0)
-                        _save_tunnel_artifacts(base_dir, found_url, cf_proc.pid)
-                        return found_url, "Cloudflare Tunnel", cf_proc
+                        _wait_tunnel_reachable(found_url, max_wait_sec=18.0, initial_delay=3.5)
+                        if cf_proc.poll() is None:
+                            _save_tunnel_artifacts(base_dir, found_url, cf_proc.pid, "Cloudflare Tunnel")
+                            return found_url, "Cloudflare Tunnel", cf_proc
                     if "status 429" in txt or "Tunnelstore request failed" in txt:
                         rate_limited = True
                         break
                 except Exception:
                     pass
-            if found_url and not rate_limited:
-                _save_tunnel_artifacts(base_dir, found_url, cf_proc.pid)
-                return found_url, "Cloudflare Tunnel", cf_proc
+            if found_url and not rate_limited and cf_proc.poll() is None:
+                _wait_tunnel_reachable(found_url, max_wait_sec=14.0, initial_delay=3.0)
+                if cf_proc.poll() is None:
+                    _save_tunnel_artifacts(base_dir, found_url, cf_proc.pid, "Cloudflare Tunnel")
+                    return found_url, "Cloudflare Tunnel", cf_proc
             try:
                 cf_proc.terminate()
             except Exception:
@@ -212,16 +403,27 @@ def start_online_tunnel(
         cwd=base_dir,
         creationflags=creation_flags
     )
+    ssh_f.close()
+
     for _ in range(30):
         time.sleep(0.5)
+        if ssh_proc.poll() is not None:
+            break
         try:
             with open(ssh_log, "r", encoding="utf-8", errors="ignore") as rf:
                 txt = rf.read()
-            m = re.search(r"(https://[a-zA-Z0-9\-\.]+\.lhr\.life)", txt)
-            if m:
-                url = m.group(1)
-                _save_tunnel_artifacts(base_dir, url, ssh_proc.pid)
-                return url, "Localhost.run Tunnel", ssh_proc
+            matches = re.findall(r"(https://[a-zA-Z0-9\-\.]+\.lhr\.life)", txt)
+            if matches:
+                url = matches[-1].strip()
+                _wait_tunnel_reachable(url, max_wait_sec=10.0, initial_delay=2.0)
+                if ssh_proc.poll() is None:
+                    # Kiểm tra lại lần cuối xem localhost.run có vừa xoay sang domain mới không
+                    with open(ssh_log, "r", encoding="utf-8", errors="ignore") as rf2:
+                        latest_matches = re.findall(r"(https://[a-zA-Z0-9\-\.]+\.lhr\.life)", rf2.read())
+                    if latest_matches:
+                        url = latest_matches[-1].strip()
+                    _save_tunnel_artifacts(base_dir, url, ssh_proc.pid, "Localhost.run Tunnel")
+                    return url, "Localhost.run Tunnel", ssh_proc
         except Exception:
             pass
 
